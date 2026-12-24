@@ -24,6 +24,8 @@ import time
 import tkinter as tk
 from dataclasses import dataclass
 
+from widgets import ClickButton
+
 
 # --------------------------------------------------------------------------
 # Physics
@@ -148,10 +150,10 @@ class App:
 
         bar = tk.Frame(root, bg=BG)
         bar.pack(fill="x", pady=6)
-        tk.Button(bar, text="Reset", width=10, command=self.reset).pack(side="left", padx=(20, 6))
-        self.pause_btn = tk.Button(bar, text="Pause", width=10, command=self.toggle_pause)
+        ClickButton(bar, text="Reset", width=10, command=self.reset).pack(side="left", padx=(20, 6))
+        self.pause_btn = ClickButton(bar, text="Pause", width=10, command=self.toggle_pause)
         self.pause_btn.pack(side="left", padx=6)
-        self.drag_btn = tk.Button(bar, text="Drag: off", width=10, command=self.toggle_drag)
+        self.drag_btn = ClickButton(bar, text="Drag: off", width=10, command=self.toggle_drag)
         self.drag_btn.pack(side="left", padx=6)
         tk.Label(bar, text="Click or drag in the left panel to drop the particle from that height",
                  bg=BG, fg=DIM).pack(side="left", padx=12)
