@@ -15,7 +15,9 @@ Display: tkinter (standard library, no extra installs).
 
 Controls:
   Drag the cart       pull it along the rail (through a stiff invisible spring)
-  Drag elsewhere      grab the bob; release to let go from rest
+  Drag elsewhere      grab the bob; release to let go. Release while still
+                      moving the mouse to throw it: it keeps spinning as fast
+                      as you turned it (up to 15 rad/s)
   Left / Right        push the cart while the key is held
   Space               pause / resume
   R                   reset (also the Reset button); the centre of mass starts
@@ -1035,6 +1037,23 @@ MIN_TIME_AXIS = 10.0          # time axis starts as 0..10 s, then grows to 0..t
 MAX_POINTS = 3000             # history is thinned out above this many points
 X_PLOT = RAIL_HALF + 0.7      # y-range of the cart-position plot [m]
 KEY_DEBOUNCE_MS = 60          # a key counts as released after this long
+THROW_WINDOW = 0.08           # a thrown bob spins as fast as the mouse turned it over this long [s]
+MAX_THROW = 15.0              # ... but at most this fast [rad/s]
+
+
+def throw_rate(samples, now):
+    """How fast the mouse was turning the bob when it let go [rad/s].
+
+    samples: (time [s], theta) of the mouse while holding the bob, oldest
+    first, the last one where it let go at time now. The rate is the turn over
+    the last THROW_WINDOW seconds; 0 if the mouse stood still for that long,
+    and capped at MAX_THROW."""
+    recent = [(t, th) for t, th in samples if now - t <= THROW_WINDOW]
+    if len(recent) < 2 or recent[-1][0] - recent[0][0] < 0.01:
+        return 0.0
+    turn = sum(math.remainder(b - a, 2 * math.pi) for (_, a), (_, b) in zip(recent, recent[1:]))
+    rate = turn / (recent[-1][0] - recent[0][0])
+    return max(-MAX_THROW, min(MAX_THROW, rate))
 PLOT_L, PLOT_R = 750, WIDTH - 15                         # graphs' left and right edges
 PLOT_ROWS = [(75, 181), (209, 315), (343, 449), (477, 583)]   # graphs' top and bottom
 GAP_POOL = 60                 # line pieces for a graph with gaps (motor off)
@@ -1370,6 +1389,7 @@ class App:
         self.notice, self.notice_until = "", 0.0   # a message for the HUD, and until when
         self.paused = False
         self.holding_bob = False
+        self.bob_track = []           # (time, theta) of the mouse while holding the bob
         self.dragging_cart = False
         self.grab_offset = 0.0        # mouse x minus cart x when the drag began
         self.keys = {"Left": False, "Right": False}
@@ -1597,21 +1617,28 @@ class App:
         target = self.mouse_world_x(event.x) - self.grab_offset
         self.sim.grab_target = max(-reach, min(reach, target))
 
-    def set_angle_from_mouse(self, event):
-        """Point the rod at the mouse; the cart stays where it is, all at rest."""
+    def set_angle_from_mouse(self, event, release=False):
+        """Point the rod at the mouse; the cart stays where it is, at rest.
+        The bob is at rest too while held; on release it keeps spinning as
+        fast as the mouse was turning it (see throw_rate)."""
         dx, dy = event.x - self.cart_screen_x(), event.y - RAIL_Y
+        now = time.perf_counter()
         if dx == 0 and dy == 0:
-            return
-        theta = math.atan2(dx, dy)       # 0 = straight down, + = to the right
+            theta = self.sim.theta
+        else:
+            theta = math.atan2(dx, dy)   # 0 = straight down, + = to the right
+        self.bob_track.append((now, theta))
+        del self.bob_track[:-50]
+        omega = throw_rate(self.bob_track, now) if release else 0.0
         if self.idea is not None:
             # Live idea: a disturbance, so the clock and the graphs carry on.
             t = self.sim.t
-            self.sim.set_state(self.sim.x, 0.0, theta, 0.0)
+            self.sim.set_state(self.sim.x, 0.0, theta, omega)
             self.sim.t = t
             self.trail.clear()
             self.e_ref = self.sim.energy
             return
-        self.sim.set_state(self.sim.x, 0.0, theta, 0.0)
+        self.sim.set_state(self.sim.x, 0.0, theta, omega)
         self.vars["theta0"].set(round(math.degrees(theta)))
         self.vars["v0"].set(0.0)
         self.step_count = 0
@@ -1627,6 +1654,7 @@ class App:
             self.set_cart_target(event)
         else:
             self.holding_bob = True
+            self.bob_track = []
             self.set_angle_from_mouse(event)
 
     def on_drag(self, event):
@@ -1642,7 +1670,7 @@ class App:
             self.e_ref = self.sim.energy   # dragging changed the energy
         elif self.holding_bob:
             self.holding_bob = False
-            self.set_angle_from_mouse(event)
+            self.set_angle_from_mouse(event, release=True)
             self.last_time = time.perf_counter()
 
     def on_hover(self, event):

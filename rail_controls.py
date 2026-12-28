@@ -26,7 +26,9 @@ force needed for that, however the pendulum swings. A control is either
        the other, turned into a control with steps([...]); or any formula of
        the time t; or
   (ii) a function control(t, s) that looks at the state s of the system (see
-       section (ii) below) and returns the acceleration.
+       section (ii) below) and returns the acceleration; or
+  (iii) a Policy: such a function that was learned by trial and error
+       (reinforcement learning, see section (iii) below and rl_train.py).
 
 None switches the motor off: the cart then runs free on the rail, just as in
 rail_pendulum.py. Careful: 0 is not "off". It means "keep the cart's speed
@@ -40,7 +42,9 @@ the bumpers push back on top of the motor, so the cart cannot leave the rail.
 
 import math
 
+from pendulum import wrap_angle
 from rail_pendulum import Params, steps, run_ideas
+from rl_policy import A_MAX, Policy
 
 # Which idea to run (one of the names in IDEAS at the bottom), and how. RUN
 # can also name a saved run, such as "pump-1" (a replay file in recordings/).
@@ -111,6 +115,57 @@ def calm(t, s):
     return push + centre
 
 
+CATCH = 0.45      # classic catches the rod this close to upright [rad], about 26°
+
+
+def classic(t, s):
+    """Swing the pendulum up and balance it upright, the textbook way: the
+    yardstick for the trained agents below (see rl_evaluate.py).
+
+    Far from the top it pumps energy into the swing (Åström and Furuta's
+    method): the swing's energy, as seen from the cart, is compared with
+    what it takes to reach the top, and the cart pushes against the swing
+    while there is too little (with it, if there is too much). A pull
+    towards the middle keeps the cart off the bumpers. Near the top it
+    switches to pole placement: a linear feedback on the cart's position
+    and velocity and the rod's tilt and angular velocity, whose gains put
+    all four poles of the linearised motion at -3 1/s. Like the agents,
+    it never asks for more than A_MAX (10 m/s²)."""
+    p = s.params
+    S = (p.m + p.M / 2) * p.L                   # as RailPendulum.mass_moment
+    I = p.m * p.L ** 2 + p.M * p.L ** 2 / 3     # as RailPendulum.inertia
+    k = S / I
+    lean = wrap_angle(s.theta - math.pi)        # 0 = upright, + = bob to the left of the cart
+    if abs(lean) < CATCH:
+        # Near the top lean'' = k (g lean + a). With a = -(k1 x + k2 v +
+        # k3 lean + k4 omega) the motion goes as (z + q)^4 = 0: all four
+        # poles at -q.
+        q, kg = 3.0, k * p.g
+        k1, k2 = -q ** 4 / kg, -4 * q ** 3 / kg
+        k3, k4 = (6 * q * q - k1 + kg) / k, (4 * q - k2) / k
+        a = -(k1 * s.x + k2 * s.v + k3 * lean + k4 * s.omega)
+    else:
+        energy = 0.5 * I * s.omega ** 2 + S * p.g * (1 - math.cos(s.theta))
+        top = 2 * S * p.g                       # the energy it takes to reach the top
+        a = 0.5 * (energy - top) * s.omega * math.cos(s.theta) / S - 3.0 * s.x - 3.0 * s.v
+    return max(-A_MAX, min(A_MAX, a))
+
+
+# ===========================================================================
+# (iii) Controls that were learned
+# ===========================================================================
+# A Policy is a network trained by reinforcement learning (rl_train.py),
+# read from its file in policies/. Every 20 ms it looks at the state and
+# picks the cart's acceleration, at most A_MAX; the motor holds it in
+# between. "balance" was trained only from starts within 30° of the top
+# (to recover from its own falls it also learned to swing up, but more slowly
+# than "swingup"); "swingup" to swing it up from anywhere and keep it there.
+# Both learned with random pushes and settings changed by up to ±20%, so in
+# the live window you can push the cart and grab the bob.
+BALANCE = Policy("policies/balance.json")
+SWINGUP = Policy("policies/swingup.json")
+
+
 # ===========================================================================
 # The ideas
 # ===========================================================================
@@ -126,6 +181,9 @@ IDEAS = {
     "shake": dict(control=shake, duration=40, params=Params(theta0=0.0)),
     "pump": dict(control=pump, duration=25, params=Params(theta0=math.radians(5))),
     "calm": dict(control=calm, duration=15, params=Params(theta0=math.radians(45))),
+    "classic": dict(control=classic, duration=20, params=Params(theta0=math.radians(5))),
+    "balance": dict(control=BALANCE, duration=15, params=Params(theta0=math.radians(170))),
+    "swingup": dict(control=SWINGUP, duration=20, params=Params(theta0=0.0)),
 }
 
 

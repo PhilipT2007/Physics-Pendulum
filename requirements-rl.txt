@@ -1,0 +1,7 @@
+# Only for training the agents (rl_env.py, rl_train.py), not for running them:
+#     python3.13 -m venv .venv && .venv/bin/pip install -r requirements-rl.txt
+# These are the versions the agents in policies/ were trained with.
+stable-baselines3==2.9.2
+gymnasium==1.4.0
+torch==2.16.0
+numpy==2.5.5

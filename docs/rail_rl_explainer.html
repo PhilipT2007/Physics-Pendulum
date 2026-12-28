@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pendulum balancing with RL</title>
+<meta name="claude:search" content="An explainer of how a reinforcement-learning agent (Soft Actor-Critic) learned to move a cart on a rail so that a pendulum swings up from hanging and balances upright, even when pushed. The live demo runs the trained network, a classical swing-up controller, or lets you push the cart. Below: why upright is unstable, the observation, action and reward, how SAC learns, the training stages and curves, results against the classical controller over 600 test runs, a map of the learned policy, and how it plugs into rail_controls.py. Also called an inverted pendulum or cart-pole swing-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#121315,#ecedef);--mut:light-dark(#585b63,#a3a7af);--pan:light-dark(#f7f7f8,#1c1e21);--line:light-dark(#c8cace,#30333a);--rail:light-dark(#b3b6bc,#5b5f67);--cart:light-dark(#1d2024,#cdd0d5);--acc:#ff4f00;--ctx:#8a8d94}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Geist",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.band+.band{border-top:1px solid var(--line)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;font-weight:600;letter-spacing:-.015em;margin:0 0 12px;max-width:22ch}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:600;letter-spacing:-.01em;margin:0 0 16px;max-width:30ch}
+h3{font-size:19px;line-height:1.25;font-weight:600;margin:28px 0 10px}
+p,li{max-width:68ch}
+p{margin:0 0 14px}
+a{color:inherit;text-underline-offset:3px}
+code,pre{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.92em;overflow-wrap:anywhere}
+.lede{font-size:18px;color:var(--mut);margin-bottom:14px}
+.status{display:inline-block;font-size:15px;padding:6px 12px;border:1px solid var(--acc);border-radius:4px;margin:0 0 24px}
+.status b{font-weight:600}
+.hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+#demo{display:block;width:100%;aspect-ratio:8/5;max-height:560px;background:var(--pan);border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:grab}
+#demo:focus-visible,button:focus-visible,a:focus-visible,svg:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.hint{font-size:14px;color:var(--mut);margin:10px 0 0}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#mode-hint{margin:0 0 16px}
+.read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin-bottom:18px}
+.read div{border-top:2px solid var(--ink);padding-top:6px}
+.read span{display:block;font-size:13px;color:var(--mut)}
+.read b{display:block;font-size:clamp(24px,2.6vw,30px);font-weight:500;line-height:1.2}
+.read .key{border-top-color:var(--acc)}
+.read .key b{color:var(--acc)}
+.obs{margin-bottom:18px}
+.obs p{font-size:14px;color:var(--mut);margin:0 0 6px}
+.ob{display:grid;grid-template-columns:5.6em minmax(0,1fr) 3.6em;gap:10px;align-items:center;font-size:14px;margin-bottom:5px}
+.ob code{font-size:13px}
+.ob output{text-align:right;font-variant-numeric:tabular-nums}
+.tr{position:relative;height:14px;background:var(--pan);border:1px solid var(--line);border-radius:3px}
+.tr::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--mut)}
+.tr i{position:absolute;top:2px;bottom:2px;left:50%;width:0;background:var(--ink);border-radius:2px}
+.ob.out .tr i{background:var(--acc)}
+.ob.out{margin-top:9px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border:1px solid var(--ink);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer;touch-action:manipulation}
+button.main{background:var(--ink);color:var(--bg)}
+button:active{background:var(--acc);border-color:var(--acc);color:#fff}
+.scroll{display:flex;gap:6px 18px;overflow-x:auto;white-space:nowrap;padding-top:22px;font-size:15px}
+.scroll a{flex:none;color:var(--mut)}
+.scroll a:hover{color:var(--ink)}
+.eq{overflow-x:auto;overflow-y:hidden;margin:6px 0 18px;padding:4px 0;font-size:17px}
+.katex{font-size:1.08em}
+figure{margin:8px 0 24px}
+figcaption{font-size:14px;color:var(--mut);margin-top:8px;max-width:68ch}
+.scroll-x{overflow-x:auto}
+.loop{display:block;width:100%;min-width:700px;max-width:860px;height:auto;color:var(--ink)}
+.figs{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin:10px 0 22px}
+@media(min-width:600px){.figs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.figs div{border-top:2px solid var(--ink);padding-top:8px}
+.figs b{display:block;font-size:clamp(28px,3.4vw,38px);font-weight:500;line-height:1.15;white-space:nowrap}
+.figs span{display:block;font-size:15px;color:var(--mut)}
+.figs .key{border-top-color:var(--acc)}
+.figs .key b{color:var(--acc)}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 24px;margin:12px 0 10px;max-width:980px}
+@media(max-width:640px){.charts{grid-template-columns:minmax(0,1fr)}}
+.chart{margin:0;position:relative}
+.chart h3{margin:0 0 6px;font-size:16px;font-weight:600}
+.chart h3 span{font-weight:400;color:var(--mut)}
+.chart svg{display:block;width:100%;height:170px;background:var(--pan);border:1px solid var(--line);border-radius:6px;touch-action:pan-y}
+.chart text{font:13px "Geist",system-ui,sans-serif;fill:var(--mut);font-variant-numeric:tabular-nums}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 8px;font-size:13px;white-space:nowrap;display:none}
+.tip b{font-size:15px;font-weight:600;margin-right:6px}
+details{margin:6px 0 22px;max-width:980px}
+summary{cursor:pointer;font-size:15px;color:var(--mut);min-height:44px;display:flex;align-items:center}
+table{border-collapse:collapse;font-size:15px;margin:6px 0 22px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 18px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mut)}
+.steps{list-style:none;padding:0;margin:10px 0 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px}
+.steps li{border-top:2px solid var(--ink);padding-top:8px;font-size:15px}
+.steps li.key{border-top-color:var(--acc)}
+.steps strong{display:block;font-size:17px;font-weight:600;margin-bottom:2px}
+.why{padding-left:20px}
+.why li{margin-bottom:10px}
+.code{position:relative;max-width:900px;margin-bottom:18px}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;font-size:14px;background:var(--bg)}
+pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px solid var(--line);border-radius:6px;font-size:14px;line-height:1.5}
+.foot{font-size:14px;color:var(--mut)}
+#probe{display:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mut);margin:12px 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{display:inline-block;width:18px;height:3px;border-radius:2px}
+.legend i.sq{width:12px;height:12px;border-radius:3px}
+.bars{position:relative;max-width:820px;margin:6px 0 10px}
+.brow{display:grid;grid-template-columns:8.6em minmax(0,1fr);gap:4px 14px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.brow>span{font-size:14px}
+.bpair{display:grid;gap:2px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 3.4em;gap:8px;align-items:center;min-height:18px;border-radius:3px}
+.bar .trk{height:14px}
+.bar i{display:block;height:100%;min-width:2px;background:var(--acc);border-radius:0 4px 4px 0}
+.bar.c i{background:var(--ctx)}
+.bar b{font-size:13px;font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+.bar:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.mapfig{position:relative;max-width:860px;margin:8px 0 10px}
+#map{display:block;width:100%;aspect-ratio:3/2;max-height:560px;background:var(--pan);border:1px solid var(--line);border-radius:6px;touch-action:pan-y;cursor:crosshair}
+#map:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.scale{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;font-size:13px;color:var(--mut);max-width:560px;margin:12px 0 0}
+.scale i{display:block;height:12px;border-radius:3px}
+.scale small{grid-column:2;display:flex;justify-content:space-between;font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Teaching the cart to balance the pendulum</h1>
+  <p class="lede">A reinforcement-learning agent learned, by trial and error inside <code>rail_pendulum.py</code>, how to move the cart so that the pendulum swings up from hanging and stays upright, even when someone pushes it. It is now one more idea in <code>rail_controls.py</code>, and it runs in the demo below.</p>
+  <p class="status"><b>Status: trained.</b> From hanging, the agent has the pendulum upright in about 2.7 s and keeps it there. It succeeded in 598 of 600 test runs, half of them with pushes and changed settings, and never touched a bumper.</p>
+  <div class="hero">
+   <div>
+    <canvas id="demo" tabindex="0" role="img" aria-label="Live simulation: a cart on a rail between two spring bumpers carries a pendulum. A controller accelerates the cart to swing the pendulum up and balance it upright, or you push the cart yourself."></canvas>
+    <p class="hint">Drag anywhere to grab the bob and let go to drop it, or let go while still moving to throw it, or drag the cart to pull it. Click the picture, then hold ← or → to push the cart. This is a JavaScript copy of the Python physics, with the motor, and the agent is the trained network itself.</p>
+   </div>
+   <div>
+    <div class="seg" role="group" aria-label="Who moves the cart">
+     <button id="m-agent" type="button" aria-pressed="true">Trained agent</button>
+     <button id="m-classic" type="button" aria-pressed="false">Classical controller</button>
+     <button id="m-you" type="button" aria-pressed="false">You drive</button>
+    </div>
+    <p class="hint" id="mode-hint">The trained network, running in your browser. Every 20 ms it reads the five numbers below and sets the cart's acceleration. Drop or throw the bob anywhere, or push the cart, and watch it recover.</p>
+    <div class="read">
+     <div class="key"><span>Reward now, 0 to 1</span><b id="r-r">0.00</b></div>
+     <div><span>Tilt from upright</span><b id="r-phi">0°</b></div>
+     <div><span>Cart position (m)</span><b id="r-x">0.00</b></div>
+     <div><span>Cart acceleration (m/s²)</span><b id="r-a">0.0</b></div>
+    </div>
+    <div class="obs">
+     <p>What the agent sees, and its answer</p>
+     <div class="ob"><code>x/2.5</code><div class="tr"><i id="b0"></i></div><output id="o0">0.00</output></div>
+     <div class="ob"><code>v/5</code><div class="tr"><i id="b1"></i></div><output id="o1">0.00</output></div>
+     <div class="ob"><code>cos θ</code><div class="tr"><i id="b2"></i></div><output id="o2">0.00</output></div>
+     <div class="ob"><code>sin θ</code><div class="tr"><i id="b3"></i></div><output id="o3">0.00</output></div>
+     <div class="ob"><code>ω/10</code><div class="tr"><i id="b4"></i></div><output id="o4">0.00</output></div>
+     <div class="ob out"><code>u = a/10</code><div class="tr"><i id="b5"></i></div><output id="o5">0.00</output></div>
+    </div>
+    <div class="btns">
+     <button id="pause" class="main" type="button">Pause</button>
+     <button id="hang" type="button">Hang</button>
+     <button id="top" type="button">Near top</button>
+     <button id="pl" type="button" aria-label="Push the cart left while held">Push ←</button>
+     <button id="pr" type="button" aria-label="Push the cart right while held">Push →</button>
+    </div>
+   </div>
+  </div>
+  <nav class="scroll" aria-label="Sections">
+   <a href="#unstable">Why it falls</a><a href="#agent">The agent</a><a href="#reward">Reward</a><a href="#sac">SAC</a><a href="#training">Training</a><a href="#yardstick">Yardstick</a><a href="#results">Results</a><a href="#map-section">What it learned</a><a href="#code">Into the code</a><a href="#limits">Limits</a>
+  </nav>
+ </div>
+</header>
+
+<section class="band" id="unstable">
+ <div class="wrap">
+  <h2>Upright is a balance point that runs away</h2>
+  <p>In <code>rail_controls.py</code> a motor makes the cart accelerate exactly as told, <span class="tex">\ddot x = a</span>, whatever the pendulum does. That leaves only the rod's equation of motion, and the cart mass drops out of it:</p>
+  <div class="eq tex">I\,\ddot\theta = -S g\sin\theta - \gamma I\,\dot\theta - S\,a\cos\theta</div>
+  <p>Measure the tilt from upright instead, <span class="tex">\varphi = \pi - \theta</span>, positive when the bob leans to the right. With <span class="tex">S = 1.875\ \text{kg·m}</span> and <span class="tex">I = 2.625\ \text{kg·m}^2</span> for the default bob and rod:</p>
+  <div class="eq tex">\ddot\varphi = \frac{S}{I}\,\bigl(g\sin\varphi - a\cos\varphi\bigr) - \gamma\,\dot\varphi \quad\approx\quad \frac{S}{I}\,\bigl(g\,\varphi - a\bigr) \ \text{ near the top}</div>
+  <p>With the cart coasting (<span class="tex">a = 0</span>), any small tilt grows like <span class="tex">e^{\lambda t}</span> with <span class="tex">\lambda = \sqrt{Sg/I}</span>. To hold the bob at a tilt, the cart must accelerate towards the side it leans to at <span class="tex">a = g\tan\varphi</span>, and faster than that to bring it back.</p>
+  <div class="figs">
+   <div class="key"><b>0.26 s</b><span>for a small tilt to double, at λ&nbsp;=&nbsp;2.65&nbsp;s⁻¹</span></div>
+   <div><b>5.7 m/s²</b><span>to hold the bob leaning 30°</span></div>
+   <div><b>45°</b><span>the steepest lean the agent's 10&nbsp;m/s² can hold</span></div>
+  </div>
+  <p>The agent is allowed up to 10 m/s², about 1 g. Past a lean of 45°, even full acceleration only slows the fall, because <span class="tex">g\tan 45^\circ = 9.81\ \text{m/s}^2</span>, so a pendulum that far over has to be caught on a later swing. Swinging up from hanging adds a second problem: the energy has to come from moving the cart back and forth, on a rail that ends 2.5 m either side of the middle.</p>
+ </div>
+</section>
+
+<section class="band" id="agent">
+ <div class="wrap">
+  <h2>The agent sees five numbers and picks one</h2>
+  <p>Every 20 ms the agent reads the state and chooses the cart's acceleration. The motor then holds that choice for the next 20 physics steps of 1 ms, which is exactly how <code>rail_controls.py</code> already reads a control.</p>
+  <figure>
+   <div class="scroll-x">
+   <svg class="loop" viewBox="0 0 810 280" role="img" aria-label="The control loop. The simulator's state becomes five numbers, the policy network turns them into u, and the motor holds a equals 10 u for 20 physics steps before the agent looks again. During training only, each step is scored, stored and used by the SAC learner to update the policy network's weights.">
+    <defs>
+     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="20" y="130" width="140" height="66" rx="4"/>
+     <rect x="230" y="130" width="140" height="66" rx="4"/>
+     <rect x="650" y="130" width="140" height="66" rx="4"/>
+     <rect x="20" y="20" width="140" height="54" rx="4" stroke-dasharray="5 4"/>
+     <rect x="440" y="20" width="140" height="54" rx="4" stroke-dasharray="5 4"/>
+    </g>
+    <rect x="440" y="130" width="140" height="66" rx="4" fill="var(--acc)" fill-opacity=".12" stroke="var(--acc)" stroke-width="2"/>
+    <g fill="currentColor" font-size="13" text-anchor="middle">
+     <text x="90" y="153" font-size="14" font-weight="600">Simulator</text>
+     <text x="90" y="171">rail_pendulum.py</text>
+     <text x="90" y="187">RK4, 1 ms steps</text>
+     <text x="300" y="153" font-size="14" font-weight="600">Observation</text>
+     <text x="300" y="171">x/2.5, v/5,</text>
+     <text x="300" y="187">cos θ, sin θ, ω/10</text>
+     <text x="510" y="153" font-size="14" font-weight="600">Policy network</text>
+     <text x="510" y="171">5 → 64 → 64 → 1</text>
+     <text x="510" y="187">tanh output, u</text>
+     <text x="720" y="153" font-size="14" font-weight="600">Motor</text>
+     <text x="720" y="171">a = 10·u m/s²</text>
+     <text x="720" y="187">held for 20 ms</text>
+     <text x="90" y="43" font-size="14" font-weight="600">Reward r</text>
+     <text x="90" y="61">4 factors, 0 to 1</text>
+     <text x="510" y="43" font-size="14" font-weight="600">SAC learner</text>
+     <text x="510" y="61">two critics</text>
+     <text x="195" y="154">state</text>
+     <text x="405" y="154">inputs</text>
+     <text x="615" y="154">u</text>
+     <text x="405" y="258">20 physics steps of 1 ms, then the agent looks again</text>
+     <text x="299" y="38">state, action, reward</text>
+     <text x="98" y="106" text-anchor="start">scores each step</text>
+     <text x="518" y="106" text-anchor="start">updates the weights</text>
+     <text x="676" y="51" text-anchor="start" fill="var(--mut)">training only</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <line x1="160" y1="163" x2="228" y2="163" marker-end="url(#ah)"/>
+     <line x1="370" y1="163" x2="438" y2="163" marker-end="url(#ah)"/>
+     <line x1="580" y1="163" x2="648" y2="163" marker-end="url(#ah)"/>
+     <polyline points="720,196 720,236 90,236 90,198" marker-end="url(#ah)"/>
+     <g stroke-dasharray="5 4">
+      <line x1="90" y1="130" x2="90" y2="76" marker-end="url(#ah)"/>
+      <line x1="160" y1="47" x2="438" y2="47" marker-end="url(#ah)"/>
+      <line x1="510" y1="74" x2="510" y2="128" marker-end="url(#ah)"/>
+      <line x1="636" y1="47" x2="668" y2="47" stroke="var(--mut)"/>
+     </g>
+    </g>
+   </svg>
+   </div>
+   <figcaption>The solid loop is all that runs in <code>rail_controls.py</code> once the agent is trained. During training (dashed), every step is also scored and stored, and the learner uses it to update the policy network.</figcaption>
+  </figure>
+  <ul class="why">
+   <li><strong>cos θ and sin θ, not θ.</strong> <code>wrap_angle</code> keeps θ between −180° and 180°, so θ jumps from +180° to −180° exactly at upright. Fed raw, the goal would sit on a cliff in the input. cos θ and sin θ are smooth there, and cos θ = −1 means upright.</li>
+   <li><strong>Inputs scaled to about ±1:</strong> <code>x/2.5</code>, <code>v/5</code> and <code>ω/10</code>, so that no number dwarfs the others. The demo above shows them live.</li>
+   <li><strong>One output.</strong> The network ends in tanh, so u always lies between −1 and 1 and the 10 m/s² limit is built in. <span class="tex">a = 10u</span> is the same cart acceleration every idea in <code>rail_controls.py</code> returns.</li>
+   <li><strong>50 decisions a second</strong> gives 13 chances to react while a tilt doubles. Fewer, larger steps also make each decision count for more, which speeds up learning.</li>
+  </ul>
+ </div>
+</section>
+
+<section class="band" id="reward">
+ <div class="wrap">
+  <h2>The reward pays for upright, centred, calm and gentle</h2>
+  <p>After each decision the agent is paid a reward between 0 and 1, the product of four factors:</p>
+  <div class="eq tex">r = \underbrace{\tfrac12\,(1 - \cos\theta)}_{\text{upright}} \cdot \underbrace{\Bigl(1 - \tfrac12\bigl(\tfrac{x}{2.5}\bigr)^2\Bigr)}_{\text{centred}} \cdot \underbrace{\tfrac12\bigl(1 + e^{-\omega^2/10}\bigr)}_{\text{calm}} \cdot \underbrace{\bigl(1 - \tfrac15 u^2\bigr)}_{\text{gentle}}</div>
+  <div class="charts">
+   <figure class="chart"><h3>Upright <span>against the tilt from upright</span></h3><svg id="c0" tabindex="0" role="img" aria-label="Upright factor: 1 at the top, 0.5 with the rod level, 0 hanging down."></svg><div class="tip"></div></figure>
+   <figure class="chart"><h3>Centred <span>against the cart position</span></h3><svg id="c1" tabindex="0" role="img" aria-label="Centred factor: 1 in the middle of the rail, falling to 0.5 at a bumper."></svg><div class="tip"></div></figure>
+   <figure class="chart"><h3>Calm <span>against the angular speed</span></h3><svg id="c2" tabindex="0" role="img" aria-label="Calm factor: 1 at rest, falling towards 0.5 when the rod spins fast."></svg><div class="tip"></div></figure>
+   <figure class="chart"><h3>Gentle <span>against the effort |u|</span></h3><svg id="c3" tabindex="0" role="img" aria-label="Gentle factor: 1 with no acceleration, 0.8 at full acceleration."></svg><div class="tip"></div></figure>
+  </div>
+  <details>
+   <summary>Table view</summary>
+   <table class="stack">
+    <thead><tr><th>Factor</th><th>Input</th><th>Values</th></tr></thead>
+    <tbody>
+     <tr><td>Upright</td><td>tilt from upright</td><td>0°: 1.00 · 45°: 0.85 · 90°: 0.50 · 135°: 0.15 · 180°: 0.00</td></tr>
+     <tr><td>Centred</td><td>cart position |x|</td><td>0 m: 1.00 · 1 m: 0.92 · 1.5 m: 0.82 · 2 m: 0.68 · 2.5 m: 0.50</td></tr>
+     <tr><td>Calm</td><td>angular speed |ω|</td><td>0: 1.00 · 2 rad/s: 0.84 · 4 rad/s: 0.60 · 6 rad/s: 0.51 · 10 rad/s: 0.50</td></tr>
+     <tr><td>Gentle</td><td>effort |u| = |a|/10 m/s²</td><td>0: 1.00 · 0.25: 0.99 · 0.5: 0.95 · 0.75: 0.89 · 1: 0.80</td></tr>
+    </tbody>
+   </table>
+  </details>
+  <p>Multiplying means the agent scores well only when all four hold at once. Upright matters most, because the other three never fall below ½.</p>
+  <ul class="why">
+   <li><strong>Calm stops a trap.</strong> A pendulum kept spinning round over the top passes the upright point on every turn. With the cart held still, it earns 0.58 per decision when it goes over the top at 1 rad/s and 0.37 at 3 rad/s. Held still at the top, centred, it earns 1.</li>
+   <li><strong>Gentle stops chatter.</strong> Without it, slamming between −10 and +10 m/s² costs nothing. With it, full acceleration costs a fifth of the reward.</li>
+   <li><strong>The bumpers end the episode.</strong> The moment the cart touches one, at |x| = 2.5 m, the episode stops and every later reward is lost. That is enough of a penalty, without a separate one.</li>
+  </ul>
+  <p>Try it in the demo: the reward readout at the top shows r for the current state.</p>
+ </div>
+</section>
+
+<section class="band" id="sac">
+ <div class="wrap">
+  <h2>SAC learns from its own trials</h2>
+  <p>The learning algorithm is Soft Actor-Critic (SAC), taken ready-made from the Stable-Baselines3 library. It keeps a policy network (the actor), two critic networks and a memory of everything that has happened:</p>
+  <ol class="steps">
+   <li><strong>Act</strong>The actor turns the five numbers into u, with deliberate randomness while training, so that it tries things.</li>
+   <li><strong>Remember</strong>Each step goes into a replay buffer as state, action, reward and next state. Nothing is thrown away during a run.</li>
+   <li><strong>Judge</strong>Each critic learns Q(s, u), the reward still to come after action u in state s. The smaller of the two estimates is used, which curbs over-optimism.</li>
+   <li class="key"><strong>Improve</strong>The actor shifts towards actions the critics rate highly, plus an entropy bonus for staying random. The weight α of that bonus tunes itself.</li>
+  </ol>
+  <p>Each critic is trained towards the reward plus the discounted value of the next state, where the next action <span class="tex">u'</span> comes from the actor. Then the actor is trained to maximise the same soft value:</p>
+  <div class="eq tex">Q_j(s, u) \;\to\; r + 0.99\,\Bigl(\min_{k=1,2} \bar Q_k(s', u') - \alpha \log \pi(u' \mid s')\Bigr), \qquad \pi \;\to\; \arg\max\ \mathbb{E}\Bigl[\min_{k} Q_k(s, u) - \alpha \log \pi(u \mid s)\Bigr]</div>
+  <p>The discount 0.99 per decision makes rewards about 100 decisions (2 s) ahead count for a third as much as rewards now. <span class="tex">\bar Q</span> are slowly moving copies of the critics, which keep the targets steady.</p>
+  <h3>Why SAC rather than PPO</h3>
+  <p>SAC is off-policy: it learns from every stored step many times over, not just from its latest episodes. It therefore needs far less simulated time than on-policy methods such as PPO. That matters here because the simulator is pure Python, at about 6,500 decisions per second on one core. SAC is also made for continuous actions, such as an acceleration. The critics get 256 + 256 hidden units. The actor gets 64 + 64, because it is the only part that is kept, and it must run quickly in plain Python.</p>
+ </div>
+</section>
+
+<section class="band" id="training">
+ <div class="wrap">
+  <h2>Two training stages, and a hand on the arrow keys</h2>
+  <p>The agent first learns to balance, a shorter run that checks that everything works. A second run then learns the whole task, from any start. Both train on the exact physics of <code>rail_pendulum.py</code>, not a copy.</p>
+  <table class="stack">
+   <thead><tr><th>Stage</th><th>Starts from</th><th>Episode</th><th>Ends early when</th><th>Budget</th></tr></thead>
+   <tbody>
+    <tr><td>Balance</td><td>tilt within ±30°, |ω| ≤ 0.5 rad/s, |x| ≤ 1 m</td><td>10 s</td><td>the cart touches a bumper</td><td>150,000 decisions, about 16 min</td></tr>
+    <tr><td>Swing-up</td><td>half hanging near rest, half anywhere: any angle, |ω| ≤ 3 rad/s, |x| ≤ 1.5 m</td><td>10 s</td><td>the cart touches a bumper</td><td>300,000 decisions, about 30 min</td></tr>
+   </tbody>
+  </table>
+  <p>The times are for one core of a laptop, with four runs side by side. The swing-up stage sees 100 minutes of simulated pendulum. Starting half the episodes anywhere means the agent meets upright states from the first minute, so it learns to balance while it is still learning to swing up.</p>
+  <h3>Robust to pushes and small changes</h3>
+  <ul class="why">
+   <li><strong>Random pushes, like the arrow keys.</strong> About once every 3 s, a push of 4 m/s² × the total mass lasts 0.1 to 0.4 s, in a random direction. It uses the same <code>push</code> the live window sets when you hold ← or →.</li>
+   <li><strong>Random settings each episode.</strong> The cart, bob and rod masses and the rod length vary by ±20%, and the pivot damping is between 0 and 0.1 s⁻¹. The agent is not told the values, so it has to work for all of them.</li>
+  </ul>
+  <h3>Training curves</h3>
+  <p>Every 10,000 decisions, the policy ran without its exploration noise from the same 20 starts, with pushes and changed settings, for 10 s (balance) or 15 s (swing-up). A start counts as a success if the rod is within 10° of upright for its last 3 s and the cart never touched a bumper. The best checkpoint was kept: the highest success rate, ties going to the higher reward.</p>
+  <div class="legend" aria-hidden="true"><span><i style="background:var(--acc)"></i>success: upright for the last 3 s, no bumper</span><span><i style="background:var(--ctx)"></i>touched a bumper</span></div>
+  <div class="charts">
+   <figure class="chart"><h3>Balance <span>share of the 20 test starts, against decisions trained</span></h3><svg id="t0" tabindex="0" role="img" aria-label="Balance training, seed 2: success over the 20 test starts is 0% for the first 20,000 decisions, jumps to 70% at 30,000, stays between 80% and 100%, and reaches 100% at 110,000 decisions, the checkpoint kept. Bumper hits are 100% at 10,000 decisions and 0% from 20,000 on."></svg><div class="tip"></div></figure>
+   <figure class="chart"><h3>Swing-up <span>share of the 20 test starts, against decisions trained</span></h3><svg id="t1" tabindex="0" role="img" aria-label="Swing-up training: success over the 20 test starts rises from 0 to 60% between 30,000 and 40,000 decisions, reaches 100% at 70,000 and stays between 90% and 100%. Bumper hits fall to 0 to 10%. The checkpoint kept is the one at 190,000 decisions."></svg><div class="tip"></div></figure>
+  </div>
+  <details>
+   <summary>Table view</summary>
+   <div class="scroll-x">
+   <table class="stack">
+    <thead><tr><th>Decisions</th><th>Balance: success</th><th>Balance: bumper</th><th>Swing-up: success</th><th>Swing-up: bumper</th><th>Swing-up, other seed: success</th><th>Other seed: bumper</th></tr></thead>
+    <tbody><!-- data:curves-table -->
+<tr><td>10,000</td><td>0%</td><td>100%</td><td>0%</td><td>100%</td><td>0%</td><td>100%</td></tr>
+<tr><td>20,000</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td><td>5%</td></tr>
+<tr><td>30,000</td><td>70%</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td><td>0%</td></tr>
+<tr><td>40,000</td><td>80%</td><td>0%</td><td>60%</td><td>20%</td><td>80%</td><td>0%</td></tr>
+<tr><td>50,000</td><td>85%</td><td>0%</td><td>75%</td><td>0%</td><td>95%</td><td>0%</td></tr>
+<tr><td>60,000</td><td>80%</td><td>0%</td><td>80%</td><td>5%</td><td>90%</td><td>0%</td></tr>
+<tr><td>70,000</td><td>85%</td><td>0%</td><td>100%</td><td>0%</td><td>95%</td><td>0%</td></tr>
+<tr><td>80,000</td><td>85%</td><td>0%</td><td>90%</td><td>10%</td><td>90%</td><td>5%</td></tr>
+<tr><td>90,000</td><td>85%</td><td>0%</td><td>90%</td><td>5%</td><td>95%</td><td>0%</td></tr>
+<tr><td>100,000</td><td>80%</td><td>0%</td><td>95%</td><td>5%</td><td>90%</td><td>0%</td></tr>
+<tr><td>110,000</td><td>100% (kept)</td><td>0%</td><td>95%</td><td>0%</td><td>95%</td><td>0%</td></tr>
+<tr><td>120,000</td><td>95%</td><td>0%</td><td>95%</td><td>5%</td><td>100%</td><td>0%</td></tr>
+<tr><td>130,000</td><td>80%</td><td>0%</td><td>85%</td><td>5%</td><td>100%</td><td>0%</td></tr>
+<tr><td>140,000</td><td>85%</td><td>0%</td><td>95%</td><td>0%</td><td>95%</td><td>0%</td></tr>
+<tr><td>150,000</td><td>85%</td><td>0%</td><td>90%</td><td>0%</td><td>95%</td><td>0%</td></tr>
+<tr><td>160,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>170,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>180,000</td><td></td><td></td><td>95%</td><td>5%</td><td>95%</td><td>0%</td></tr>
+<tr><td>190,000</td><td></td><td></td><td>100% (kept)</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>200,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>210,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>220,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>230,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>240,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>250,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>260,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>270,000</td><td></td><td></td><td>95%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>280,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>290,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<tr><td>300,000</td><td></td><td></td><td>100%</td><td>0%</td><td>100%</td><td>0%</td></tr>
+<!-- /data:curves-table --></tbody>
+   </table>
+   </div>
+  </details>
+  <ul class="why">
+   <li><strong>Balance took two tries.</strong> At first, an episode also ended as soon as the rod tipped past 45°, the steepest lean 10 m/s² can hold. That taught the agent the wrong lesson. When a catch looked hard, racing the cart towards a bumper ended the episode a little later than letting the rod fall, so that is what it learned. Five agents trained that way (three seeds, two episode lengths) succeeded in only 66–80% of calm runs from near the top, and 20–35% of their runs ended at a bumper. For the two best, every bumper hit came within 1.5 s of the start, during the catch. Ending episodes only at a bumper, as in the swing-up stage, cured it. The agent above, the second try, has not touched a bumper since its first 20,000 decisions.</li>
+   <li><strong>Swing-up.</strong> Both seeds learned it, going from no successes to 60–80% between 30,000 and 40,000 decisions. Seed 1 first managed all 20 starts at 70,000 decisions. It was kept at 190,000 and runs in the demo. Seed 2, kept at 130,000, did nearly as well in the full test below: 595 of 600 runs against 598.</li>
+  </ul>
+ </div>
+</section>
+
+<section class="band" id="yardstick">
+ <div class="wrap">
+  <h2>A textbook controller sets the bar</h2>
+  <p>Before any learning, a hand-built controller checks that the task can be done with 10 m/s² on this rail. It is the "Classical controller" in the demo. Far from the top it pumps energy into the swing (Åström and Furuta's method), with a pull back towards the middle of the rail:</p>
+  <div class="eq tex">a = k_E\,\bigl(E - 2Sg\bigr)\,\frac{\omega\cos\theta}{S} - c_x\,x - c_v\,v, \qquad E = \tfrac12 I\omega^2 + Sg\,(1 - \cos\theta)</div>
+  <p><span class="tex">E</span> is the swing's energy as seen from the cart, and <span class="tex">2Sg</span> is what it takes to reach the top. Within 26° of upright it switches to pole placement: a linear feedback on <span class="tex">x</span>, <span class="tex">v</span>, the tilt and <span class="tex">\omega</span> whose gains put all four closed-loop poles at −3 s⁻¹. Every acceleration is clipped to ±10 m/s², and it reads the state every 1 ms.</p>
+  <p>Results from <code>rail_pendulum.py</code>, starting from 5° off hanging, for 54 combinations of <span class="tex">k_E</span>, <span class="tex">c_x</span>, <span class="tex">c_v</span> and the switch angle:</p>
+  <div class="figs">
+   <div class="key"><b>6.5 s</b><span>from hanging to held upright, with the best gains</span></div>
+   <div><b>±1.28 m</b><span>the furthest the cart goes, with those gains</span></div>
+   <div><b>12 of 54</b><span>gain settings swing it up without hitting a bumper</span></div>
+  </div>
+  <p>So 10 m/s² is enough, and the hard part is the rail: most settings that swing the pendulum up also slam the cart into a bumper. The agents are measured against this controller, from the same starts, in <code>rl_evaluate.py</code>.</p>
+ </div>
+</section>
+
+<section class="band" id="results">
+ <div class="wrap">
+  <h2>The agent beats the textbook controller</h2>
+  <p><code>rl_evaluate.py</code> puts each controller through the same 600 runs of 15 s, simulated exactly as the replay window simulates them. There are 100 random starts of each kind: hanging near rest, anywhere, and near the top. Each start runs twice, once calm and once with pushes and with the masses and the rod length changed by up to ±20%. The classical controller reads those settings, the agent does not. A run succeeds if the rod is within 10° of upright for its last 3 s and the cart never touched a bumper.</p>
+  <div class="figs">
+   <div class="key"><b>598 of 600</b><span>runs ended upright, against 507 for the classical controller</span></div>
+   <div><b>2.7 s</b><span>from hanging to upright (median), against 6.5&nbsp;s</span></div>
+   <div><b>0</b><span>bumper hits in 600 runs, against 43</span></div>
+  </div>
+  <div class="legend" aria-hidden="true"><span><i class="sq" style="background:var(--acc)"></i>Trained agent (swingup)</span><span><i class="sq" style="background:var(--ctx)"></i>Classical controller</span></div>
+  <figure class="bars" id="bars" role="group" aria-label="Success rates over 100 runs each. Trained agent against the classical controller: hanging calm 100% and 100%, hanging pushed 99% and 69%, anywhere calm 100% and 92%, anywhere pushed 100% and 66%, near top calm 100% and 91%, near top pushed 99% and 89%.">
+<!-- data:bars -->
+<div class="brow"><span>Hanging, calm</span><div class="bpair"><div class="bar" tabindex="0" data-tip="Trained agent (swingup), hanging, calm: 100% of 100 runs; upright after 2.7 s (median); cart out to 1.98 m (median); bumper 0%"><div class="trk"><i style="width:100.0%"></i></div><b>100%</b></div><div class="bar c" tabindex="0" data-tip="Classical controller, hanging, calm: 100% of 100 runs; upright after 6.5 s (median); cart out to 1.45 m (median); bumper 0%"><div class="trk"><i style="width:100.0%"></i></div><b>100%</b></div></div></div>
+<div class="brow"><span>Hanging, pushed</span><div class="bpair"><div class="bar" tabindex="0" data-tip="Trained agent (swingup), hanging, pushed: 99% of 100 runs; upright after 2.6 s (median); cart out to 1.96 m (median); bumper 0%"><div class="trk"><i style="width:99.0%"></i></div><b>99%</b></div><div class="bar c" tabindex="0" data-tip="Classical controller, hanging, pushed: 69% of 100 runs; upright after 7.9 s (median); cart out to 1.56 m (median); bumper 7%"><div class="trk"><i style="width:69.0%"></i></div><b>69%</b></div></div></div>
+<div class="brow"><span>Anywhere, calm</span><div class="bpair"><div class="bar" tabindex="0" data-tip="Trained agent (swingup), anywhere, calm: 100% of 100 runs; upright after 2.4 s (median); cart out to 1.38 m (median); bumper 0%"><div class="trk"><i style="width:100.0%"></i></div><b>100%</b></div><div class="bar c" tabindex="0" data-tip="Classical controller, anywhere, calm: 92% of 100 runs; upright after 5.1 s (median); cart out to 1.35 m (median); bumper 8%"><div class="trk"><i style="width:92.0%"></i></div><b>92%</b></div></div></div>
+<div class="brow"><span>Anywhere, pushed</span><div class="bpair"><div class="bar" tabindex="0" data-tip="Trained agent (swingup), anywhere, pushed: 100% of 100 runs; upright after 2.4 s (median); cart out to 1.45 m (median); bumper 0%"><div class="trk"><i style="width:100.0%"></i></div><b>100%</b></div><div class="bar c" tabindex="0" data-tip="Classical controller, anywhere, pushed: 66% of 100 runs; upright after 5.2 s (median); cart out to 1.44 m (median); bumper 11%"><div class="trk"><i style="width:66.0%"></i></div><b>66%</b></div></div></div>
+<div class="brow"><span>Near top, calm</span><div class="bpair"><div class="bar" tabindex="0" data-tip="Trained agent (swingup), near top, calm: 100% of 100 runs; upright after 0.3 s (median); cart out to 1.15 m (median); bumper 0%"><div class="trk"><i style="width:100.0%"></i></div><b>100%</b></div><div class="bar c" tabindex="0" data-tip="Classical controller, near top, calm: 91% of 100 runs; upright after 0.9 s (median); cart out to 0.93 m (median); bumper 9%"><div class="trk"><i style="width:91.0%"></i></div><b>91%</b></div></div></div>
+<div class="brow"><span>Near top, pushed</span><div class="bpair"><div class="bar" tabindex="0" data-tip="Trained agent (swingup), near top, pushed: 99% of 100 runs; upright after 0.4 s (median); cart out to 1.37 m (median); bumper 0%"><div class="trk"><i style="width:99.0%"></i></div><b>99%</b></div><div class="bar c" tabindex="0" data-tip="Classical controller, near top, pushed: 89% of 100 runs; upright after 0.9 s (median); cart out to 0.97 m (median); bumper 8%"><div class="trk"><i style="width:89.0%"></i></div><b>89%</b></div></div></div>
+<!-- /data:bars -->
+   <div class="tip"></div>
+   <figcaption>The share of 100 runs that ended upright without touching a bumper. Hover over a bar, or tab to it, for the time to upright and how far the cart went.</figcaption>
+  </figure>
+  <details>
+   <summary>Table view, with the balance-only agent</summary>
+   <div class="scroll-x">
+   <table class="stack">
+    <thead><tr><th>Controller</th><th>Start</th><th>Condition</th><th>Success</th><th>Upright after (median)</th><th>Cart max |x| (median)</th><th>Bumper</th></tr></thead>
+    <tbody><!-- data:results-table -->
+<tr><td>Trained agent (swingup)</td><td>Hanging</td><td>calm</td><td>100%</td><td>2.7 s</td><td>1.98 m</td><td>0%</td></tr>
+<tr><td>Trained agent (swingup)</td><td>Hanging</td><td>pushed</td><td>99%</td><td>2.6 s</td><td>1.96 m</td><td>0%</td></tr>
+<tr><td>Trained agent (swingup)</td><td>Anywhere</td><td>calm</td><td>100%</td><td>2.4 s</td><td>1.38 m</td><td>0%</td></tr>
+<tr><td>Trained agent (swingup)</td><td>Anywhere</td><td>pushed</td><td>100%</td><td>2.4 s</td><td>1.45 m</td><td>0%</td></tr>
+<tr><td>Trained agent (swingup)</td><td>Near top</td><td>calm</td><td>100%</td><td>0.3 s</td><td>1.15 m</td><td>0%</td></tr>
+<tr><td>Trained agent (swingup)</td><td>Near top</td><td>pushed</td><td>99%</td><td>0.4 s</td><td>1.37 m</td><td>0%</td></tr>
+<tr><td>Classical controller</td><td>Hanging</td><td>calm</td><td>100%</td><td>6.5 s</td><td>1.45 m</td><td>0%</td></tr>
+<tr><td>Classical controller</td><td>Hanging</td><td>pushed</td><td>69%</td><td>7.9 s</td><td>1.56 m</td><td>7%</td></tr>
+<tr><td>Classical controller</td><td>Anywhere</td><td>calm</td><td>92%</td><td>5.1 s</td><td>1.35 m</td><td>8%</td></tr>
+<tr><td>Classical controller</td><td>Anywhere</td><td>pushed</td><td>66%</td><td>5.2 s</td><td>1.44 m</td><td>11%</td></tr>
+<tr><td>Classical controller</td><td>Near top</td><td>calm</td><td>91%</td><td>0.9 s</td><td>0.93 m</td><td>9%</td></tr>
+<tr><td>Classical controller</td><td>Near top</td><td>pushed</td><td>89%</td><td>0.9 s</td><td>0.97 m</td><td>8%</td></tr>
+<tr><td>Balance-only agent</td><td>Hanging</td><td>calm</td><td>100%</td><td>4.6 s</td><td>2.04 m</td><td>0%</td></tr>
+<tr><td>Balance-only agent</td><td>Hanging</td><td>pushed</td><td>89%</td><td>4.8 s</td><td>1.99 m</td><td>1%</td></tr>
+<tr><td>Balance-only agent</td><td>Anywhere</td><td>calm</td><td>100%</td><td>2.4 s</td><td>1.42 m</td><td>0%</td></tr>
+<tr><td>Balance-only agent</td><td>Anywhere</td><td>pushed</td><td>90%</td><td>3.1 s</td><td>1.65 m</td><td>1%</td></tr>
+<tr><td>Balance-only agent</td><td>Near top</td><td>calm</td><td>100%</td><td>0.3 s</td><td>1.41 m</td><td>0%</td></tr>
+<tr><td>Balance-only agent</td><td>Near top</td><td>pushed</td><td>93%</td><td>2.1 s</td><td>1.56 m</td><td>0%</td></tr>
+<!-- /data:results-table --></tbody>
+   </table>
+   </div>
+  </details>
+  <p>The classical controller falls short in two places. With pushes, it succeeds in only 66–69% of the runs that start away from the top, and it runs into a bumper in 43 of its 600 runs. The agent never does. It uses more of the rail on the way up, about 2 m from hanging against 1.5 m, but it brakes in time.</p>
+  <p>The balance-only agent, in the table view, holds the top as well as the swing-up agent when nobody pushes, and in 93% of pushed runs. It also learned to swing up, although none of its training starts were hanging. Once falling no longer ended an episode, it had to recover from its own falls. From hanging it succeeds in every calm run and 89% of pushed runs, but more slowly than the swing-up agent: 4.6 s against 2.7 s.</p>
+ </div>
+</section>
+
+<section class="band" id="map-section">
+ <div class="wrap">
+  <h2>What the network learned</h2>
+  <p>The network is a function of five numbers. Put the cart at rest in the middle of the rail (x = v = 0) and only two are left, the tilt and how fast it changes, so the whole policy fits in one picture. Each point shows the acceleration the agent asks for in that state: orange to the right, blue to the left, grey for none. The dot is the demo at the top of the page, with its last 2.5 s as a trail.</p>
+  <figure class="mapfig">
+   <canvas id="map" tabindex="0" role="img" aria-label="Policy map: the cart acceleration the agent asks for at every tilt and tilt rate, with the cart at rest in the middle. Near upright the colours split along a diagonal: it accelerates towards the side the bob leans or falls to. Around hanging it pumps energy into the swing and switches to braking close to the dashed curves, which mark the energy it takes to reach the top."></canvas>
+   <div class="tip"></div>
+   <div class="scale"><span>−10 m/s² left</span><i id="scale"></i><span>right +10 m/s²</span><small><span></span><span>0</span><span></span></small></div>
+   <figcaption>Horizontal: the tilt from upright, positive when the bob is right of the cart. The edges are both hanging straight down. Vertical: how fast the tilt changes. Dashed: the states with just the energy it takes to reach the top, for the default settings. The map is exact only for a cart at rest in the middle. Elsewhere, or moving, the agent's answer also depends on x and v. Hover over the map, or tab to it and use the arrow keys, for the values.</figcaption>
+  </figure>
+  <details>
+   <summary>Table view: the acceleration asked for, in m/s²</summary>
+   <div class="scroll-x">
+   <table class="stack"><!-- data:map-table -->
+<thead><tr><th>Tilt rate</th><th>−180°</th><th>−135°</th><th>−90°</th><th>−45°</th><th>−15°</th><th>0°</th><th>+15°</th><th>+45°</th><th>+90°</th><th>+135°</th></tr></thead>
+<tbody>
+<tr><td>+6 rad/s</td><td>−7.7</td><td>−9.6</td><td>−7.4</td><td>−2.3</td><td>+3.0</td><td>+6.8</td><td>+7.8</td><td>+8.4</td><td>−4.8</td><td>−8.1</td></tr>
+<tr><td>+3 rad/s</td><td>+9.9</td><td>+8.3</td><td>+7.5</td><td>+9.0</td><td>+2.5</td><td>+2.2</td><td>+5.6</td><td>+8.6</td><td>−8.1</td><td>−6.3</td></tr>
+<tr><td>0 rad/s</td><td>−9.4</td><td>+9.3</td><td>+4.0</td><td>−3.5</td><td>−8.4</td><td>+1.0</td><td>+9.6</td><td>+4.5</td><td>−7.1</td><td>−9.8</td></tr>
+<tr><td>−3 rad/s</td><td>−9.8</td><td>−3.1</td><td>+0.3</td><td>−0.8</td><td>−8.9</td><td>−7.1</td><td>−4.1</td><td>−5.6</td><td>−9.6</td><td>−9.5</td></tr>
+<tr><td>−6 rad/s</td><td>+8.0</td><td>+7.3</td><td>−9.9</td><td>−9.3</td><td>−10.0</td><td>−9.8</td><td>−8.2</td><td>−4.8</td><td>+8.7</td><td>+10.0</td></tr>
+</tbody>
+<!-- /data:map-table --></table>
+   </div>
+  </details>
+  <ul class="why">
+   <li><strong>At the top it balances.</strong> In the middle, the colours split along a diagonal through upright. The agent accelerates towards whichever side the bob leans to, or is falling to, and hard. The line is tilted because a bob that is already moving back needs less help.</li>
+   <li><strong>Around hanging it pumps.</strong> Between the dashed curves, around hanging, the swing has too little energy to reach the top. There the cart accelerates the opposite way to the bob, which in the cart's frame pushes the bob along its swing. That is the textbook rule of the classical controller.</li>
+   <li><strong>It found the energy it needs by itself.</strong> Near hanging, within 40° of it, the agent switches from pumping to braking within about 0.4 rad/s of the dashed curves. Nobody told it about energy: it found the threshold from the reward alone.</li>
+   <li><strong>Hard on the way up, gentle at the top.</strong> Half the map asks for more than 8 m/s². During a swing-up from hanging the agent asks for that much a third of the time, the classical controller a tenth of the time. Once upright, it averages 0.16 m/s², slightly gentler than the classical controller's 0.21 m/s².</li>
+  </ul>
+ </div>
+</section>
+
+<section class="band" id="code">
+ <div class="wrap">
+  <h2>The trained network becomes an idea in rail_controls.py</h2>
+  <p>After training, the critics are thrown away. The actor's 4,609 weights go into a small JSON file, <code>policies/swingup.json</code>. A small <code>Policy</code> class in <code>rl_policy.py</code> runs the network in plain Python, without numpy or torch, so the windows still need nothing installed. Only training needs the <code>.venv</code> with Stable-Baselines3.</p>
+  <p>A <code>Policy</code> is a <code>control(t, s)</code> like any other, so it works unchanged in the replay window and in the live window, where you can grab the bob or push the cart and watch it recover. It works out its answer once per 20 ms and repeats it in between. It finds the 20 ms period from the timestep, not from a clock, so a replay simulates it again exactly and saved live runs still end where they ended. What <code>rail_controls.py</code> gained:</p>
+  <div class="code">
+   <button id="copy" type="button">Copy</button>
+<pre><code id="src"># rail_controls.py
+from rl_policy import A_MAX, Policy
+
+BALANCE = Policy("policies/balance.json")   # read on first use
+SWINGUP = Policy("policies/swingup.json")
+
+IDEAS = {
+    # ... sequence, shake, pump and calm, as before ...
+    "classic": dict(control=classic, duration=20, params=Params(theta0=math.radians(5))),
+    "balance": dict(control=BALANCE, duration=15, params=Params(theta0=math.radians(170))),
+    "swingup": dict(control=SWINGUP, duration=20, params=Params(theta0=0.0)),
+}
+
+# rl_policy.py: Policy.__call__, the control itself
+def __call__(self, t, s):
+    if self.net is None:
+        self.load()
+    dt = s.params.dt
+    i = round(t / dt)                               # the timestep: t = i * dt
+    k = i // max(1, round(self.control_dt / dt))    # the decision period it falls in
+    if k != self.period or self.step is None or i &lt; self.step:
+        self.accel = self.a_max * self.net(observe(s))[0]
+        self.period = k
+    self.step = i
+    return self.accel</code></pre>
+  </div>
+  <p>The commands:</p>
+  <div class="scroll-x">
+  <table>
+   <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+   <tbody>
+    <tr><td><code>python3.13 rail_controls.py swingup</code></td><td>simulate the agent from hanging, then replay it</td></tr>
+    <tr><td><code>python3.13 rail_controls.py swingup --live</code></td><td>run it live: drop or throw the bob anywhere, push with ← →</td></tr>
+    <tr><td><code>python3.13 rl_evaluate.py swingup classic balance</code></td><td>the 600 test runs for each, about 1.5 min</td></tr>
+    <tr><td><code>.venv/bin/python rl_train.py balance --seed 2</code></td><td>train stage 1 again, 10 to 15 min</td></tr>
+    <tr><td><code>.venv/bin/python rl_train.py swingup --seed 1</code></td><td>train stage 2 again, 25 to 30 min</td></tr>
+   </tbody>
+  </table>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="limits">
+ <div class="wrap">
+  <h2>What this does not cover</h2>
+  <ul class="why">
+   <li><strong>Other settings.</strong> The agent trains on the default settings ±20%. A much longer rod, other gravity or heavy damping may defeat it. A fix would be to give it the settings as extra inputs and train across their range.</li>
+   <li><strong>Motor force.</strong> The motor here delivers whatever force an acceleration needs. A real motor runs out of force, so a force limit would be the next step towards hardware.</li>
+   <li><strong>Perfect sensing.</strong> The agent sees the exact state, with no sensor noise and no delay.</li>
+   <li><strong>Smoothness.</strong> On the way up the agent often asks for nearly the full 10 m/s², and it switches quickly between full left and full right. A real motor would want a smoother command. A larger effort term in the reward would trade some speed for that.</li>
+   <li><strong>Luck.</strong> Training is random. Here both swing-up seeds worked, and both balance seeds did once falling stopped ending the episode. Another seed can still give a worse agent, which is why <code>rl_train.py</code> keeps the best checkpoint and <code>rl_evaluate.py</code> tests it.</li>
+  </ul>
+  <p class="foot" style="margin-top:22px">Values on this page come from <code>rail_pendulum.py</code> on Python 3.13 with the default settings: cart 1 kg, bob 1 kg, rod 0.5 kg and 1.5 m, <span class="tex">g = 9.81\ \text{m/s}^2</span>. The demo uses the same equations, RK4 and 1 ms steps, ported to JavaScript, and the same network: over 20 s from hanging, its agent stays within a millionth of a millimetre of the Python run. Trained with Stable-Baselines3 2.9.2 and PyTorch 2.16.0. Companion to the "Pendulum on a rail" explainer.</p>
+ </div>
+</section>
+
+<div id="probe"><span data-k="ink" style="color:var(--ink)"></span><span data-k="mut" style="color:var(--mut)"></span><span data-k="rail" style="color:var(--rail)"></span><span data-k="cart" style="color:var(--cart)"></span><span data-k="acc" style="color:var(--acc)"></span><span data-k="bg" style="color:var(--bg)"></span><span data-k="pan" style="color:var(--pan)"></span><span data-k="line" style="color:var(--line)"></span></div>
+
+<!-- The trained network (policies/swingup.json) and the training logs (runs/*/eval.csv). -->
+<script type="application/json" id="net">{"a_max":10.0,"control_dt":0.02,"layers":[{"activation":"relu","weights":[[0.033200867,0.13762787,-0.21224956,0.238748,-1.370697],[0.0670756,0.02564098,0.361658,0.3306771,-1.0592407],[0.0732134,-0.14244063,0.5257726,-0.30677766,0.39672124],[0.06244476,-0.06309885,-0.21159035,0.8965773,-0.43433574],[-0.17568393,-0.8574761,-0.21135135,-0.3283466,0.30772725],[0.22162208,0.11242091,0.23370607,-0.9356588,0.9097883],[0.20823362,0.64776385,0.0061022877,-0.42572588,-1.6259897],[-0.17925078,0.7559602,-0.14964364,0.4543155,-1.2257534],[0.80369854,0.34987906,0.6796779,-0.016278284,-0.034271814],[0.5163301,-0.12319621,0.37799418,-0.58359,0.048678253],[-0.35227302,-0.69047856,0.6206543,-0.33225635,0.916676],[-0.13802719,0.09890302,-0.15850537,0.39920402,0.38232753],[0.01326124,0.9726164,0.4944293,0.31158587,0.41880727],[-0.44934338,-0.38430464,0.32651165,-0.22269137,-0.7799123],[0.41832885,0.78729165,0.43635264,0.5253942,0.041714866],[-0.1526889,-0.32031855,0.11564814,-0.7525411,1.3903923],[-0.5579491,-0.7395815,0.12145671,-0.2812289,0.26765174],[-0.30553773,-0.54707503,0.09657155,-0.40014893,1.5943242],[0.29800144,-0.2789435,0.18377507,0.8106594,-0.611983],[-0.34089345,0.089769,0.23591635,-0.36411318,-1.3104565],[0.7399175,0.9857264,0.3087052,0.5287559,-0.74577934],[-0.63705146,0.49736252,-0.22565979,0.08092634,0.40491948],[-0.13327226,0.6682779,0.29259944,-0.6587143,0.7421088],[0.24451509,0.555397,0.5343012,-0.1993619,-1.2179989],[-0.45260957,0.031813998,0.3799142,-0.42949662,1.0549502],[0.14566785,-0.7242456,-0.14386292,0.6458169,0.8149012],[-0.29496497,0.45677784,1.0146506,0.0010888126,0.7023635],[0.6164136,0.7061817,0.30102608,-0.3603495,-0.8316947],[0.079088844,-0.267678,-0.5157182,0.044640947,0.98490024],[0.35540628,0.4755407,0.31145644,0.4269793,2.2290032],[0.14215387,0.17217238,0.17789584,0.7336042,-2.7786398],[-0.40926287,-0.08931887,-0.2355312,0.357528,-0.12550597],[-0.64767116,0.031405013,0.15063827,0.25630084,-0.6217672],[-0.17365421,0.029054357,-0.17845958,-0.6926455,-1.1874293],[-0.11008147,-0.16889842,0.056567144,-0.5469293,2.207194],[0.72730917,0.33099246,0.29500327,-0.085172094,0.6474646],[0.2486521,-0.5372059,-0.0947276,-0.3684426,-0.94892395],[0.26229382,0.4114504,-0.4504715,0.81404185,-2.7905083],[-0.010583409,0.5206366,-0.050558414,-0.43427935,1.3837732],[-0.4571044,-0.102191016,0.7701755,0.32842338,-0.96705794],[-0.09502209,-0.21053481,0.4925726,-0.41215447,1.2815052],[0.0038490836,-0.04425974,-0.023763118,0.06650664,0.20129171],[0.18570738,0.47984877,0.03220769,0.28659216,1.1584142],[0.38349125,0.2970961,-0.38872626,-0.15094021,0.67174673],[-0.46316633,0.21279989,-0.14405867,-0.43102598,0.7977482],[-0.20100655,-0.17812124,0.6966325,-0.6773871,1.8753877],[-0.5522986,-0.3775108,0.20226113,-0.6102096,-1.4093673],[0.112171285,0.307993,0.34558618,0.54915756,-1.7721968],[-0.0045045074,-0.5500596,0.36838317,-0.013943035,-0.890824],[-0.1214168,-0.3237136,-0.45874757,-0.45914647,1.9224118],[0.15035279,0.26718044,-0.289013,0.18736081,0.9174386],[-0.18705244,-0.099702604,0.3993794,-0.16816713,-0.90450495],[0.4150304,0.71856403,-0.02783194,0.2223861,0.5689314],[-0.23759118,0.053123914,-0.4988631,0.09973954,-1.4668757],[0.8100036,0.7083605,0.22785296,0.45934734,-0.07015792],[-0.24607399,-0.19840254,0.06007144,-0.8169131,1.5731449],[-0.0711136,-0.003413459,0.6388048,0.38689172,-1.4876109],[-0.29623184,-0.5434952,0.639681,-0.46628013,0.043892786],[0.5083767,-0.2837326,0.5669831,0.22310129,0.34569895],[-0.25087368,-0.6199014,0.278232,-0.45198846,-0.8019832],[-0.009378651,-0.35835594,0.380781,-0.40316752,-0.1763176],[0.38637474,0.15558657,0.47233167,0.2567408,2.3970017],[-0.0465549,-0.40860176,-0.018899797,-0.2254236,0.8751823],[-0.35561588,-0.6007544,0.37724456,0.639294,0.6173006]],"bias":[-0.25120786,0.10275817,0.11923148,-0.20400095,-0.10399564,-0.13705057,-0.35068747,-0.15476963,-0.14906824,-0.41778392,0.18655704,0.007393296,0.34233364,-0.35880706,-0.0755596,0.09441484,-0.41090682,-0.16547039,0.18524335,-0.073046096,-0.33953816,-0.31926233,-0.33366537,0.46232498,0.058513783,-0.39083937,-0.08403349,-0.21414092,-0.525264,-0.13866766,0.26575005,-0.1938077,-0.38919535,-0.119029194,0.10901676,0.35844907,0.25038204,-0.14144774,0.06931681,0.1784139,0.2775945,-0.4476447,0.31189948,-0.13958137,0.054284766,0.020243587,-0.7200778,0.20168802,0.17183606,-0.32716346,-0.2492365,0.2822821,0.14778787,-0.23285471,0.1248237,0.07560465,0.18525457,0.10379077,0.47960496,0.14428543,-0.012753035,-0.31170976,0.056610808,0.1504883]},{"activation":"relu","weights":[[-0.056988854,0.38490415,0.18409994,-0.07256878,-1.1004102,0.048559945,-1.8309411,0.21562591,0.18269409,-0.2966295,0.24791013,-0.219198,0.17820716,-1.0512204,0.25945657,0.22902322,-0.7769259,0.03704399,0.13246839,-1.5661545,-0.60270655,-0.105854824,-0.037812192,0.012652871,0.19817634,-0.18323492,0.12222125,-0.04572865,-0.17884375,0.0071449927,0.1138383,-0.35406655,-0.25903592,-0.669197,-0.009712238,0.024386493,-0.8518353,0.14464284,0.06716125,0.34796897,0.21955115,0.058640655,-0.026468912,-0.19192123,-0.21931748,0.18458849,-2.201641,-0.07002911,-0.1403664,0.0767203,-0.2780321,-0.09506771,-0.035460267,-0.3839447,0.2857688,0.15702079,-0.028891448,0.21679248,0.026084041,-1.3867443,-0.5250747,0.2222045,-0.32252294,0.2027931],[-1.4327576,-0.35568234,0.2752123,0.45708582,0.11745369,0.24296284,0.33276397,0.15339588,0.1314246,0.26102072,0.06995144,0.2200236,0.027114235,-0.6822131,-0.38641638,0.23225522,0.2114016,-0.049936283,-1.3737295,0.24070515,0.20109437,0.03258903,0.20029435,0.12203437,0.13910921,0.32253888,-0.04516598,-0.12136938,0.82010204,-1.4316996,-0.16173601,0.21027869,0.4327023,-0.55917794,0.07454031,0.32055622,0.10433605,-1.668868,-0.22047049,0.012486455,0.10032271,0.06075591,0.10179048,-0.18539712,-0.06835538,-0.59637374,0.41869465,0.13553344,0.08572363,0.089805394,0.53950804,0.07668591,-0.24228199,-0.35134786,-0.23077731,0.1797808,-0.2467757,0.1287885,-0.08525151,0.04854425,0.34471226,-0.50880414,0.3141614,-0.20572612],[-0.36459988,0.07906927,0.029884268,-0.24576625,-0.06438137,0.04047355,-0.043923862,-0.16311419,-0.024231428,-0.1089854,0.06464021,-0.18838856,-0.11021164,-0.103410155,0.024878073,-0.042324923,-0.04831627,-0.057963375,0.08791132,0.0047134254,0.22729495,0.05810127,-0.049212765,-0.10401108,0.076232396,-0.013254428,-0.08023354,0.21626131,0.20341745,-0.1140265,-0.10867132,-0.043058198,-0.07216041,-0.07866896,-0.06371136,0.15153304,-0.04152208,0.057945088,-0.013512949,-0.05367763,0.058111105,-0.0953792,-0.06135324,0.033901185,0.014716358,-0.07025042,-0.07611635,-0.18797886,-0.04948412,-0.04906296,0.016177839,-0.13087532,0.051077846,-0.16910797,-0.029589228,-0.1253095,0.021474453,0.014694159,0.16163987,-0.07070944,-0.11146673,-0.11102035,-0.047249347,-0.04923267],[-0.3528939,-0.0054631648,-0.07408991,0.22981036,0.17772648,-0.5184958,0.19898336,0.31048468,0.03470434,-0.34390035,-0.10838513,0.15426844,0.14424077,0.0048356457,0.3105263,-0.49193293,-1.2034026,-1.2097692,0.05275899,0.307459,0.020061072,-0.006461089,0.2324001,0.24242337,0.0015110729,0.5160233,0.08738695,-0.11320463,-1.0866189,-0.16506323,0.36528164,0.14906873,-0.043007046,0.045140553,-0.4629899,-0.08892788,0.091341935,0.28712654,-0.30270192,0.13244127,0.17692074,0.056882158,-0.05660172,-0.05341929,-0.13431421,-0.50488627,0.22979397,-0.019654976,0.047191046,-0.6150161,0.1778744,0.15239283,-0.049642306,0.35401347,0.14684777,-0.103502356,0.13412887,-0.20777714,0.016382793,-0.08725167,-0.06377259,-0.19350132,-0.11769583,-0.083540775],[0.079417236,0.07901479,-0.7908022,0.41977268,0.09937758,0.1479757,0.09655523,0.20222904,-0.3613239,-0.5153023,0.054821942,0.19669649,-0.17501871,-0.38057095,-0.3553692,-0.75705683,0.20331578,-0.7257611,0.20400041,0.12960316,-0.15310547,0.3664742,-0.12960815,-0.2423397,0.61536705,0.10029403,-0.16922463,-0.325034,0.12049892,-0.17715397,0.112829044,0.09417659,0.10052507,0.32134256,-0.687038,-0.47999132,-0.08292448,-0.04115259,-0.5260869,-0.0840026,0.35491365,0.101350725,0.06953611,-0.12150638,-0.5830535,-0.76828456,0.3407896,0.0066291066,-0.13050829,-0.4247715,-0.056054275,-0.13122389,0.008925394,-0.22640981,-0.17821011,-0.60316664,0.1517998,-0.109983705,0.12429863,-0.1687998,-0.28498152,-0.24266486,-0.078097515,0.1293107],[0.09917097,-0.15240094,-0.120227925,-0.5272482,0.18349439,0.12270688,0.08772212,0.30040887,-0.3969906,-0.37020195,-0.098963834,0.31709626,-0.3914604,-0.30946743,-0.04503399,-0.1367423,-0.31259987,0.26134747,0.08101376,-0.24587518,0.3123854,-0.064813964,0.04664345,-0.21083191,0.0472444,0.002709397,-0.016964165,0.17193523,-0.056217425,-0.019517094,0.2476095,0.37464082,0.06739408,-0.11799219,0.30865264,-0.14379412,0.045437172,0.204783,0.023138031,0.22122791,0.07819987,0.062420588,0.29785112,0.27784774,0.21884196,0.006737197,-0.12410598,0.02278732,0.103520155,0.24873419,0.099776685,0.19422379,0.10930118,0.16255367,-0.17108811,-0.0107388375,-0.1181602,-0.16895284,0.1726817,-0.18815982,-0.37768498,-0.109326996,0.16331185,-0.055262774],[0.3774822,0.15439765,-0.44321236,-0.046559475,-0.40240645,0.10295406,0.5101811,0.12641267,0.13529885,-0.13982326,-0.47526348,-0.029477123,-0.37252066,0.3059994,-0.62413657,-0.09114725,0.35264337,0.6181929,0.23230806,0.05706532,0.12377941,0.19593301,0.13084994,0.14649387,-0.25493464,-0.5732752,-0.15317455,0.32277218,0.8891203,0.22362673,0.28002304,-0.4034005,-0.05318176,0.19537437,0.063734554,0.2775137,-0.04878618,0.3505114,0.06946886,0.23109029,-0.21618539,-0.06138888,-0.012878379,0.27288878,-0.12693243,0.37192038,-0.05724978,0.21093561,-0.014286022,0.26037905,0.73663044,0.07687097,0.3655501,-0.11280818,-0.07156696,-0.29112148,0.19952679,-0.58943415,-0.43887794,0.10256613,-0.24401128,0.291559,-0.17717344,-0.15526254],[0.40291405,-0.22166686,0.23165597,0.19834799,0.24334115,-0.026537362,-0.6436826,-0.1188748,0.012788226,-0.939678,-0.21044537,0.11829762,-0.21444656,0.05454107,-0.18633695,0.10090677,0.851064,0.17192869,0.17821601,0.19859198,-0.11773277,-0.35521495,0.41087407,-0.06893348,-0.09199362,0.52641124,-0.1703304,-0.43097982,-0.9831733,-0.35551265,-0.33299246,0.4227408,-0.09180704,-0.13699949,-0.0029473663,-0.1834533,0.16772707,-0.11956321,0.0438571,0.1189847,0.2357944,0.014346927,0.010075976,-0.1638884,-0.08543136,-0.28893483,-0.1737305,0.17491429,0.0766037,0.21989067,0.031430457,0.1399355,0.14011544,0.2459708,-0.11918148,0.31235737,-0.0235954,0.2641343,0.18788762,0.35818756,0.37718126,-0.28608334,0.13147075,-0.18148597],[-2.2719386,-1.7530291,-1.2248836,0.04370573,-0.040524516,0.22895697,0.086227536,-0.0029499785,-0.62583685,0.3346454,-0.21505968,-0.036252648,0.2349419,0.5647007,-0.31725827,-0.4642549,-0.68248785,0.69492036,0.18246286,0.8447775,-0.3880857,0.31082478,-1.1780418,-1.0399566,-0.037566833,0.3160224,-0.36306986,-0.37970924,-1.00841,0.02804677,0.1680954,0.11062976,0.30621785,0.5739598,-0.7423441,-0.70524234,0.14604136,0.40534413,-0.29963177,0.056685705,-0.15873906,-0.020281315,-0.01683239,-0.122284785,-0.13961597,0.28923228,0.06833801,-1.5809894,0.21971461,-0.9974964,-0.8553915,-0.27576923,-0.22901247,0.1679656,0.5880787,-0.43920302,-0.60385776,0.016276022,0.10695296,-0.1388648,0.4267886,0.10449539,0.05402924,0.115678936],[-0.4972489,-0.08481286,-0.13240044,-0.1053934,0.20269454,-0.64736915,0.25075677,0.23266524,0.3277874,-0.3490984,0.37863246,0.06601044,0.098668925,-0.1915408,0.009890938,-0.67220014,-0.290302,-0.5921676,-0.043588597,0.28027287,-0.3576381,-0.092097476,0.033485383,0.16547859,0.076899745,0.29351673,0.21201071,-0.18344627,-0.868264,-0.34439334,0.306003,0.23011181,0.16217692,-0.08900612,-0.37581798,-0.055452764,0.13745876,0.18509303,-0.34808224,0.2814961,0.3340122,-0.09601608,-0.16693483,-0.124667466,-0.100781634,0.28096017,0.21292049,-0.06571233,0.10368118,-0.6976172,0.44032294,0.26312825,0.058680486,0.33483064,-0.06654311,-0.17936927,0.30079365,-0.098209076,0.16781564,-0.11746457,-0.085516624,-0.31464547,-0.015586269,-0.04649508],[0.0107305,0.10454517,-0.006960985,0.2340578,0.23954515,-0.22427039,-0.016838372,-0.20743376,-0.014760429,0.026699655,0.13585106,0.09967851,-0.44700113,-0.19545239,-0.29221538,-0.064544894,-0.39205265,0.62189126,0.118384875,0.21585996,0.091339484,0.14302471,0.10515285,0.030230489,-0.33255792,-0.919059,-0.20506114,-0.55205446,-1.1571355,-3.5905004,0.13481292,0.14295888,-0.23894905,-0.39096224,-0.26647612,0.084218554,0.19414002,0.09054768,-0.9122812,-0.011228487,0.11957531,-0.014304623,-0.6354228,-1.6962069,-0.2745821,-0.063018136,0.20721492,0.26563627,0.12745528,-3.5935545,0.1979705,-0.019145094,-0.036038533,-0.16333036,-0.01964048,0.18211383,0.24232298,0.14163199,0.1704903,0.27364653,0.25748718,-2.4264555,-0.019942323,-0.25014833],[0.02429178,0.3493931,0.09550156,0.38476396,-1.6520779,-0.8391452,0.15944032,-0.1390164,0.02401822,-0.018336715,0.07000266,0.18347467,0.20190017,-0.27752352,0.0650701,-0.0860734,-0.8034932,-0.29144925,0.06295586,-0.013005057,-0.075909756,0.7542863,-0.11409829,0.09818713,0.06958863,-0.037451338,0.0086382385,0.051476713,-2.158129,-0.3909289,0.18162936,0.26863053,0.16563275,-0.5051582,-0.2882672,0.29992,-0.034816287,0.14716338,-0.38663456,0.18828963,-0.14109841,0.042975783,0.122445755,0.092074305,-0.73611164,0.40505007,0.04006968,0.27635276,0.09980979,-2.9656253,-0.27409565,0.14978527,0.15900409,0.20295759,0.39750576,0.07003581,0.23172884,0.10281546,-0.10988327,-0.2776737,-0.1284073,-0.48574135,-0.20281976,-0.15677235],[-4.9801636,-0.307661,0.24206737,-0.7248426,0.1555729,0.21245249,0.25166327,0.033442017,-0.26020595,0.07613164,0.3162263,0.13648479,-0.15605123,0.002754862,-0.16227145,-0.20852453,-0.1445337,-0.1200526,-0.20253994,-0.036469277,-0.055991672,-0.1722837,0.41541165,0.00012206999,0.122791864,0.5305949,-0.030333623,0.033924848,-0.96204346,-0.031722642,0.0245613,0.22202228,-0.55777365,-0.07741522,-0.022529898,0.13478908,0.16529791,0.21249443,0.0035850138,0.08036562,0.2710057,-0.04707145,0.093531795,-0.13946836,0.1308646,-0.039203677,0.21503592,-0.7122163,-0.20828922,-0.3757344,-0.6316115,0.059420336,0.021096341,-0.20637469,0.06739536,-0.044655375,-0.23431435,0.046865012,0.26799667,0.21216902,0.18872246,-0.13411826,0.16208658,-0.016343666],[0.19371484,0.11976291,-0.035698093,-0.36116862,0.16538297,0.12652364,0.015607921,0.09156967,-0.24388084,0.2504336,0.006822635,0.13714874,0.040847626,0.19281155,-0.08010331,0.01997659,0.17424196,-0.13789366,0.48940498,0.14838798,-0.26663485,-0.32404855,-0.4005327,0.009872109,-0.045959547,-0.34663713,-0.06027449,-0.0529796,-1.4004568,-1.3549749,0.24947189,0.14760172,0.23971397,0.19396353,-0.036669053,-0.03995113,0.304627,-0.027256992,0.04746981,0.38423002,-0.38205355,-0.005760148,0.185336,0.19289702,0.0641671,-0.2289473,0.44411457,0.33946958,0.52981985,0.2986228,-0.02312738,0.37690178,-0.010552724,-0.09240055,0.009386118,-0.09332701,0.44669533,0.30701673,0.122012906,0.44316292,0.2307783,-0.7292068,0.22037554,0.06994076],[-1.743256,-2.8049529,0.044019043,-0.9441179,0.26966226,-0.2140873,0.7299074,0.015331102,0.18871902,0.7839717,0.17405446,0.11509029,0.030631278,-0.026892554,-0.24318485,-0.54746205,1.2051636,0.4846838,-0.2182759,0.92344904,-0.93096465,0.07625068,0.3056256,-0.90641385,0.1085413,0.500582,0.23194395,0.4898255,-0.91948587,0.33709177,0.24627501,-0.016836472,-0.100724615,0.12773141,-0.33282667,-0.13863607,0.11797933,0.27473772,-0.14346875,-0.73019147,0.16032292,0.0073887855,-0.12963206,0.33962402,0.04315678,0.10904647,0.63048846,-1.6635618,-1.0301149,-1.3575994,-0.28739634,-0.23463333,0.0011326,0.31802392,-0.03832335,-0.6499182,-1.6895313,0.047264356,0.2758474,-0.036427125,0.22035661,0.19788313,-0.07515289,0.32710487],[-0.30537617,-0.088747874,-0.20401278,-0.37691867,0.11625541,0.021333218,0.25392178,0.1846284,0.03677094,-0.24792099,0.09974854,0.10548476,-0.47934163,-0.24888848,-0.14707144,-0.04231436,0.5294186,0.42263958,0.024669468,0.116847575,0.5610815,0.23510395,-0.092435464,-0.01648869,0.18711554,0.11483935,-0.35280356,-0.5034451,1.3482734,0.03735866,0.32791954,0.35656926,0.1526642,-0.22288962,0.102889605,-0.11033139,0.20732409,0.29042575,0.048231076,0.031218711,0.2926604,-0.08781728,-0.04163439,0.13990329,0.21604078,0.07411929,-0.0036084352,-0.0663853,0.06760051,0.18065059,0.35385978,0.097714655,-0.15265426,0.099247076,-0.36027205,0.24501897,0.086813614,-0.2680206,0.020895837,-0.015567722,-0.113721214,0.013542232,0.19863911,-0.056886747],[-0.103948504,0.08917843,0.06089374,0.08799123,-0.14826839,-0.13575016,-0.09091301,-0.07572075,-0.00027526915,0.054069787,0.057321638,-0.092337474,0.03436679,-0.0676617,0.022297597,0.024745753,0.008987854,0.025577595,-0.018246144,0.0783786,0.02424325,0.10052179,0.020650316,-0.07761095,0.064752825,-0.0028168391,0.10648476,-0.013823837,0.12367682,-0.08045768,0.058063414,-0.09775104,0.08024431,0.018252455,0.05564034,-0.12067927,-0.13292728,0.06022972,-0.05030466,0.051993232,-0.09751497,-0.03864193,-0.0024037135,0.07124043,0.054782968,-0.026904993,-0.037246913,0.00047459707,0.058375858,-0.10979635,-0.048620157,-0.13539565,0.012452883,-0.025347471,0.061733447,0.08213259,-0.11092574,-0.07189876,-0.037718274,-0.020036336,-0.046448626,-0.091973424,-0.054265894,-0.0034116514],[0.87978584,0.06944022,-0.85637736,-0.18604791,0.013029126,-0.7623089,0.520346,-0.30682674,-0.17288096,0.8580691,-0.8915801,-0.43252558,-0.055295732,0.34038216,0.5016727,-0.42217126,1.1089991,-0.49456763,0.11582666,0.37123695,0.21865048,0.118290685,0.0059457896,-0.18385507,-0.9686057,0.16369368,-0.4340192,0.83160955,0.6727173,0.053932615,-0.6136542,0.10665903,0.4537188,-0.13012367,0.36782482,0.073410995,-0.0008124488,-1.0804031,0.29517967,0.044031993,-1.4092747,0.08709827,0.24431731,-0.027313754,0.16427597,0.17585248,0.42737022,0.42801762,0.2150633,0.5679621,0.9980294,0.08521707,0.4174565,0.10503526,-0.6354417,0.080949955,0.3534669,-0.29737148,-0.20464258,0.24644083,0.07771691,-0.6298917,0.1441456,0.39311522],[-3.8460457,-0.11057317,0.14523613,0.14318377,0.08865483,-0.03842017,-0.48248783,-0.36574793,-0.7034145,0.111605585,0.14443786,-0.14895627,0.399087,-0.32166657,0.13587429,0.0052861916,0.08352066,0.1487853,0.02418483,-0.13791063,-0.87731117,0.18824433,0.008001181,-0.09831613,-0.075151965,0.2992777,0.1667751,-0.50131553,0.40967825,0.30147943,-0.17100357,-0.0922064,-0.0832209,0.41766626,-0.15063895,-0.10665614,0.084745616,0.016467689,0.14917438,-0.032384552,0.04691309,-0.021643532,0.20082866,-0.03436081,-0.012380634,0.20468503,0.045919463,-0.7354241,0.23875217,-0.34591517,-0.3703449,-0.27610934,0.15882917,0.10370503,0.22656515,-0.010108699,-0.168732,0.08696109,0.22965936,0.4449917,0.15326698,0.43504396,0.0829091,0.395849],[-0.046236057,-0.07210993,-0.6600175,0.10295429,0.20375265,-0.13442095,0.5266652,0.4360727,-0.06423847,-0.3401269,-0.7602073,0.021411413,0.097599976,0.6987473,-0.18331976,-0.4965573,-0.4625136,0.7024571,0.18970165,0.14861709,-0.06610926,-0.24259366,0.13893747,-0.05185373,-1.612788,0.18808864,-0.70352256,0.40824315,-2.4050314,0.20924199,0.2761545,0.065494664,0.06780571,0.476055,-1.0821564,-0.47410837,0.14801349,0.40748474,-0.7258576,0.14965293,-1.6655012,0.07364026,0.16678067,0.104450606,-0.06319812,-1.5611271,0.024823604,-0.33001658,0.19120942,-1.5463215,-0.38723654,0.03635803,0.2169934,0.20743771,0.2786293,-0.14858338,-0.093503006,-0.4322573,-0.36746266,0.07642308,-0.23711115,0.32106343,-0.13907501,0.19220844],[-0.08552792,-0.13862851,-0.103473745,0.011830405,0.2207748,0.34193644,-0.23373395,0.030602187,-0.03444106,-0.18371905,-0.15451638,-0.29621688,0.41810113,0.8209443,0.016645398,0.17181596,-0.22258611,-0.06684996,-0.04184007,0.0048638084,-0.40006155,0.38808298,-0.027595757,-0.26656896,0.082623154,-0.06616048,0.000726825,0.29673713,-0.33431813,-0.088736825,-0.33801532,-0.041057847,-0.15221466,0.40349293,0.063836806,0.18450092,-0.1306748,-0.63334394,0.2559584,-0.07664458,-0.15922506,0.024169281,0.048539877,0.1235578,0.2528344,0.10841481,-0.99156773,-0.78165454,0.20738894,0.6204824,0.2135337,0.050086085,-0.21033566,-0.07609835,-0.09216457,0.3874874,-0.109684534,0.13645947,0.038949873,-0.108654685,-0.105359934,0.051177245,0.12939304,-0.21975864],[-1.1015227,0.120123796,0.08266295,-1.1179032,-0.10854177,-0.0440788,0.18162914,-0.31399158,0.11449903,0.020081567,0.17179431,0.13108815,0.0937768,-0.37763244,-0.28839943,0.13097286,-0.032939184,-0.6497262,-0.29905552,0.133472,0.074118465,-0.009831983,-0.060784183,0.08126747,0.13210279,-0.47292486,-0.0425355,-0.15200318,-0.5541708,-3.0468395,-0.065355286,0.070742056,-0.14835022,-0.3090695,-0.109537534,-0.02123142,-0.06258724,-1.0484301,0.18630812,0.0951538,-0.021704873,0.08071512,0.3994416,0.46996424,0.21240577,-0.37161404,0.40705433,0.07430978,0.20311114,0.36854732,-0.40898943,0.07610962,-0.64323807,-0.4859261,-0.15336207,0.29349563,0.342138,0.057996146,-0.1236491,-0.032294746,0.2688493,-3.973783,0.115788475,-0.030918345],[0.14785515,0.007913974,0.19012074,0.21324821,0.014584366,-0.037503935,0.38057745,0.4076566,0.13467526,-1.6180973,-0.5077281,0.08316982,0.11108035,-0.2635166,0.35020298,-0.78900653,-0.026162691,-0.293908,-0.07890982,0.2840443,-0.28872123,0.3204966,0.42855862,-0.016553229,-0.075747654,0.16833472,-0.13154826,0.49634728,0.6263378,0.11433983,-0.0073508606,0.17452608,-0.034503046,-0.052625954,-0.5687952,0.12366488,0.13918118,0.06736328,-0.5395659,-0.10830528,0.0065129586,0.110663146,-0.25222737,-0.6313464,-0.022049757,-1.0238988,-0.21001047,0.0049990416,-0.3587492,-0.13292974,0.22837602,-0.15366715,-0.34733322,0.3382609,-0.40245447,-0.93557715,-0.4819429,-0.049268413,-0.23191307,-0.05069587,-0.0325236,0.4648196,-0.06357461,0.30163038],[-0.13413051,0.020624358,0.14974177,0.078378946,-0.02682669,-0.06681819,0.039513383,-0.07987757,0.29989108,0.049346946,0.055311877,-1.6035368,0.27371582,-0.75691974,-0.10786054,0.1698305,0.17495826,-0.43643904,0.037914548,0.11242923,0.019258153,0.38138044,0.34421518,-0.014179894,0.14122918,0.20869808,-0.21621373,-0.35761997,-1.3920748,-2.551858,-0.14991918,-0.28059694,0.08912314,-0.5731691,-0.08636723,-0.051542766,-0.07943892,-0.48400444,-0.027944515,0.24714413,-0.23556907,-0.036764756,-0.8396144,0.122860365,0.24333276,-0.69900924,-0.00020730017,0.2967234,-0.04697362,0.29613224,-1.3742073,0.12275871,-0.87814003,-0.22784011,-0.07822898,0.10571115,0.24320613,0.21186097,-0.07024672,0.1691192,-0.12326053,-2.2491252,0.22129424,0.1673189],[-0.054553058,-0.11869025,0.020618375,-0.063367605,-0.11922944,-0.027787413,-0.10645041,0.052098695,-0.082363054,-0.04548056,-0.13572213,-0.038572825,-0.048055623,0.06897417,-0.038792886,0.07187396,0.100010216,0.016103754,-0.05503006,-0.1153023,-0.09690954,-0.042111114,-0.07833649,0.053767037,-0.05178715,-0.013830466,-0.003987367,-0.110900134,0.094897896,-0.057180647,-0.113218896,-0.013978943,-0.11927321,0.0033486206,-0.093167625,-0.03971881,-0.049084336,0.078140624,0.084105104,0.11445343,0.002001748,0.07973245,-0.11465044,-0.09621523,0.054963443,0.018011453,0.025455916,0.06196396,0.06868,0.046386614,-0.04630585,-0.050404813,0.007739828,0.09340212,-0.018946024,-0.04942568,0.059587337,0.06558206,-0.014894575,-0.049249604,-0.12630147,-0.0017616352,0.025982676,-0.0974057],[-0.12153044,-0.13675459,0.11040317,0.081831425,0.103028946,0.109092526,0.001045934,0.023181804,0.08725617,-0.026660275,-0.08535553,0.07966702,-0.033416875,0.036884017,-0.06522683,-0.07997507,-0.024796505,0.0015232972,0.054624837,0.064332806,-0.019038232,0.07652725,-0.06369098,0.0025373383,-0.07270655,0.013049308,0.095407575,-0.0871317,0.024138514,-0.14303876,-0.05788434,-0.093801245,-0.026810074,-0.10918471,0.011036227,-0.12550905,-0.0054401797,-0.075652644,-0.08615608,0.08189597,0.033438344,-0.08274366,-0.0893764,-0.07045112,-0.10073474,-0.0018002815,-0.00045780925,0.08545274,-0.025259236,-0.06979259,0.10766817,0.008495825,-0.043867256,0.048658665,0.07950484,-0.12027772,-0.12513676,-0.093093686,-0.11702529,-0.06443303,0.054242387,-0.113404304,-0.13546775,-0.13907564],[0.29742792,0.2113197,0.18525024,0.11964914,-0.9466767,-0.07655752,-0.28506762,0.101775974,0.29192033,0.30793527,0.078858085,-0.11495513,-0.168478,-0.0035550732,-0.10850265,0.009843969,-0.37617385,0.006226982,0.26019904,-0.37329027,0.013440011,0.26840365,0.06559341,0.10947638,-0.07941392,-0.25860688,0.09163407,0.48252168,-0.30286387,0.06477834,0.08639343,-0.6010279,-0.24245091,-0.03758739,-0.025578905,0.19240066,-0.32542434,0.09968907,-0.05874582,0.17006515,0.0824842,-0.10017741,-0.17577052,0.006046556,-0.5161249,0.1393774,-0.13294794,0.032289412,0.13168426,0.086755484,0.017689103,0.028492063,-0.19682518,-0.31417686,0.3505776,0.0071484474,-0.014403584,0.031412102,0.16169427,-0.40995124,-0.14538081,0.1375379,-0.06580572,-0.101226576],[-0.7800718,0.01076188,0.103146836,-0.39719656,-0.04163931,0.3716627,-0.3109075,-0.20310311,-0.0054004225,-0.09586178,0.19397731,0.11178099,-0.0795121,-0.29554966,-0.19463046,0.17171788,-0.673583,0.023317372,0.020464672,-0.56384873,-0.016127577,-1.0133529,0.19321358,0.019195383,0.10264345,-0.45975828,0.2847307,-0.084356256,-0.4832342,0.074704766,-0.032506213,-0.18907309,0.3591118,0.11040045,0.22761932,0.25787866,-0.048888184,-0.12840426,0.15028481,0.36133584,0.021775948,0.006014147,0.24029209,0.31421465,0.1325428,0.27813232,-0.92224765,-0.3608075,0.21173613,0.29869765,0.31254342,0.31636697,0.029973568,-0.16731784,0.0148191005,0.19976938,0.18015516,0.11718921,0.0402709,-0.15111698,-0.19672127,-0.055605985,0.06134482,-0.2295521],[-0.4727214,0.022171276,0.07420014,0.6543176,-0.033497848,0.035217557,-0.05905865,0.2217318,-0.07902296,-0.41041484,0.24625148,-0.32360986,0.022597339,-0.6231262,0.09531241,0.15085992,-0.13481887,-0.3386628,0.026478367,-0.22621916,-0.56228626,0.15120381,0.27399188,0.0081707025,0.20251134,-0.45702565,0.11258061,-0.58834344,-0.47033203,-4.5562367,-0.099754125,-0.16756396,-0.28091943,-0.2311479,-0.35730165,0.13188012,0.20096971,-0.058502402,-0.5654531,-0.11818011,0.5285357,0.11325197,-0.53370833,-0.45177266,-0.2513089,-0.419271,-0.11656756,0.123723306,0.16800827,0.10194346,-1.6101215,-0.011436247,-0.26553476,-0.05708154,0.20563097,0.059314918,-0.044096295,0.22427838,-0.061488606,0.14194103,0.029299518,-3.9174714,0.11443182,-0.39960417],[-2.1502414,-3.3875551,-0.0067509688,0.013361238,0.09460928,-0.19840865,0.61664814,0.11749632,-0.8031941,-0.7107206,0.1885509,0.16505767,0.0060439548,0.73589724,-0.10541675,-0.29107308,-0.16091658,0.5481132,-0.11918111,0.3018418,-2.9665074,0.08242416,-0.008210747,-0.435995,-0.00079574465,0.26617414,0.0970369,0.54537183,-1.8080839,0.20482579,0.18882094,-0.01476626,-0.6716318,0.40732163,0.03796598,0.019489836,0.17505838,0.5132653,0.022287222,-1.1475452,0.17426403,0.0063553303,0.042755123,-0.19748676,-0.0640482,0.24307789,1.544775,-1.8054714,-0.2817821,-0.9276297,-0.58576214,-0.7823592,0.11882192,0.3056741,0.10501176,-0.13199589,-2.3948667,-0.07930691,0.10936116,-0.1380817,0.10423959,0.41663608,0.16539644,0.14255199],[0.8146125,0.055869218,0.039741203,-0.20689744,-0.016352164,0.041352022,0.23810184,-0.24511167,-0.5371417,-0.34326383,0.0414251,0.06513246,0.09054698,0.25448745,-0.0021506571,0.31345013,-0.03398198,0.11091083,-0.39968312,0.6054853,0.151329,-0.26949227,-0.009117198,0.028370066,0.21995063,-0.023673702,0.008172789,0.20707025,-0.33870155,-0.12644187,-0.36598757,-0.11067288,0.3229549,-0.08133974,0.40439078,0.1611007,-0.13300239,-0.8062952,0.077960335,0.12314039,0.0025196979,-0.12333941,0.11676498,0.50617063,-0.049083494,-0.009942329,0.40378493,-0.11960046,0.26315436,0.8087451,1.1429231,0.18844515,-0.012100887,-0.5946124,-0.85566986,0.32311934,0.047081504,0.0835538,-0.08204103,0.23337677,0.28194356,-0.09265587,0.1953727,-0.11274564],[1.3140692,0.19353275,-0.35283288,0.069966145,0.19324037,-1.0460861,-0.37576362,-0.7862445,-0.399674,0.0053772386,-0.1907586,0.07361467,0.030980725,-0.1962781,0.19147114,-0.5018147,0.17223917,-0.1901575,-0.1388431,-0.8412746,-0.7301824,0.22247535,-0.87288284,-0.5767998,-1.1502336,0.3266197,0.547081,2.348757,-1.0446843,0.076529674,-2.0640264,0.1515932,-1.4237494,-0.7308796,0.49885732,0.21087815,-0.13210662,-1.0868105,0.15310848,-0.08234605,-0.2244401,-0.10544351,0.3863271,0.32158828,-0.039784614,-0.058489665,0.2891056,-0.22123638,0.025048168,0.7712543,0.4729322,-0.37641484,0.1664332,-0.30839148,-0.5904347,0.3191323,-0.018605474,0.15297098,0.38535455,-0.44992217,0.6759554,0.3185451,0.25683188,-0.28417283],[-0.6117757,-0.17327885,-0.06663495,-0.070731066,-0.04480167,-0.3761509,0.33438113,0.36751482,-0.24587032,0.17158689,0.03934704,0.1553176,-0.08388911,0.31249955,-0.92205423,-1.122165,-0.9144697,-1.8530768,-0.10019248,0.23808765,-0.8769629,0.06004614,0.51702476,0.23706406,-0.03976101,-0.04185413,-0.7761143,-0.12101514,-0.92324317,-0.3150358,0.31977051,0.15452227,0.06563025,0.17871584,-0.5000698,-0.020231675,0.18463461,0.3084702,-0.33595812,0.01909868,0.52809685,-0.038561806,-0.14549364,-0.0029624456,-0.16199234,-1.4175735,0.52092385,-0.36306924,0.09941498,-0.5071131,0.3116771,0.23904884,-0.080863304,0.35871208,0.062141027,-0.42700934,0.11156426,-0.04873603,-0.18506984,0.28494877,0.099442214,-0.26516566,0.11738453,0.14297144],[-0.47524816,-0.4208459,-0.1251592,-0.05853022,-0.053664066,0.42855206,0.58153886,0.114049606,-0.18652627,-0.052067086,-0.5467893,0.12177516,-0.22011486,-0.2901592,0.13199705,0.2748605,0.3219182,0.2600849,0.048819464,-0.023135547,0.92806965,-0.020295259,0.44403443,-0.12033338,0.024920214,0.30099773,-0.12859309,0.5796197,-0.04746823,0.019716041,-0.09968107,-0.77678597,0.22166727,0.026600296,0.08461331,0.0781815,-0.25062394,0.1647668,0.1244868,-0.123959444,-0.029982196,-0.017762646,0.07256029,0.2826708,-0.033695813,0.078994356,-0.39578032,-0.08125578,-0.67597944,0.26970553,0.6904623,-0.13397284,0.21705602,-0.3427341,0.15383689,-0.17225687,-0.24439646,-0.16565314,-0.15726969,0.15127355,-0.31046307,-0.16411804,-0.14264047,-0.18441099],[0.32155386,-0.030575268,0.17984791,-0.25417966,-0.061903592,0.30129087,-0.08591506,0.036914155,0.42822784,0.6943526,0.17561431,-0.8597531,-0.22923164,0.22674377,-0.37019098,0.24364394,0.12097258,0.039910972,0.19974664,0.20871791,0.44602868,-0.5464258,-0.028558722,-0.08072081,0.1335735,-0.658261,-0.43813097,-0.07064042,0.8100264,-2.4230676,-0.14002714,-0.08151896,0.44022948,-0.23192215,0.19490618,-0.019650029,-0.08795025,-0.32440123,0.007376947,-0.08647167,-0.04737386,-0.02625297,-0.37635872,-0.72217995,-0.078447394,0.020301709,0.17877986,0.33659953,0.08831357,-0.26694447,-0.11731003,0.16001397,-0.39492208,-0.9706489,0.027489824,0.10825091,0.16808484,-0.078804515,0.08093361,0.095905066,0.28152227,-2.8822176,-0.056935,-0.30359688],[0.10867473,0.016254783,0.086765185,-0.6061767,-0.010026426,0.1531415,-0.08207241,0.036603246,0.038000338,-0.0027355843,0.01647204,-0.06695637,-0.09761439,0.45475337,-0.20610344,0.2039215,-0.7112205,0.17338908,-0.20993577,-0.44114843,0.119755216,-0.68961996,0.19525908,0.012512821,0.052849013,-0.33618522,0.13132215,0.105355844,-0.6288203,0.044048578,-0.08906592,-0.10725103,-0.54067117,0.09353135,0.34624207,0.23554814,0.059533473,-0.13425307,0.1565938,0.17477332,0.16983591,0.010367932,0.11949409,0.31579542,0.24332075,0.1341699,-0.38722217,-0.19428065,-6.2705694e-06,0.23544411,0.20420156,0.014561942,0.17143674,-0.19299372,0.034859262,0.31490272,0.03759692,0.21904267,0.0900045,-0.32658443,0.11733627,0.17800549,0.10409587,-0.25776622],[-4.2604847,-3.0137758,-0.06375922,-0.20948529,0.110860616,-0.009284207,-0.46069732,-0.044303376,-0.5399658,-0.68025136,-0.02470705,0.114103034,-0.031487938,0.21983084,-0.096611254,-0.037074253,-0.9712398,0.13568133,-0.19055107,-0.32513002,-1.0155469,-0.29384378,0.20338331,-0.26205307,-0.05769582,0.37429124,-0.04763438,-0.99148023,0.38829845,0.46116653,-0.26360896,0.056502882,0.50806797,0.3263895,0.1503224,0.123270854,0.02960625,0.21353997,0.2849537,-0.51629233,-0.011339835,-0.04194092,0.27766982,-0.025726832,0.0759811,0.10112631,0.22117694,-2.3070512,-0.7836184,-0.24778798,-0.39182407,-0.771513,0.1176974,0.13229914,0.0016135767,-0.040519465,-2.3939657,-0.2471448,0.1819649,-0.07550738,-0.150731,0.3419692,0.20425865,0.37302044],[-0.71400285,-0.31484503,-0.13674057,-0.23319656,0.07798576,-0.32132366,0.7169449,-0.06571798,0.77055925,-0.39214352,0.17112279,-0.14900793,0.41947845,-0.3112125,-1.5690596,-0.44739252,0.85723436,0.7721871,0.10701894,0.58930427,0.20669456,0.14361177,-0.66951853,-0.43809295,0.07211598,0.30663764,0.20880851,0.5092144,-0.88318616,-0.0019036195,0.14829735,0.007998144,0.41071087,-0.0022466274,-0.7377403,-0.7201006,0.26048502,0.70948863,0.0729497,-0.23403248,0.03588911,0.11686843,-0.08927162,-0.10478882,0.010004029,0.5357354,-0.34359157,-0.67370903,0.10005895,-1.1965076,-1.5497421,-0.07751865,0.047921844,0.19072038,0.085593835,-0.479066,-0.24773864,0.012331988,0.2010796,0.083919026,-0.15583019,0.078394786,0.005678106,-0.02676754],[0.061039776,0.04699007,-0.04007494,0.041978147,0.07997418,-0.0416411,0.069554776,0.062071506,0.11721818,-0.07694449,0.07950471,-0.021502927,-0.006607951,-0.00034965575,-0.08125611,-0.054728154,-0.117483296,-0.027840598,0.011006534,-0.088824004,0.048330948,-0.14139032,0.06034425,-0.119602084,-0.0132405115,0.07348264,-0.119367376,-0.09851882,-0.07686062,-0.06234407,-0.09164273,0.08785831,-0.09209313,0.056573883,-0.11121853,-0.050426427,-0.11126731,-0.14191851,-0.08080445,-0.018497199,0.05800057,0.048904017,0.029747332,0.09917772,-0.027070533,0.111332424,-0.12055893,-0.057185207,-0.12106732,-0.094381355,-0.09850424,-0.14559987,0.10310065,0.0049054334,0.049207147,-0.037095558,0.0249755,-0.08459777,-0.14436787,-0.0039999713,0.069039606,-0.02578354,0.019087428,0.03404133],[0.2037193,-0.1399557,-0.11692436,-0.5721742,0.208339,0.30523482,-0.12878874,0.04411015,-0.12608477,-0.2209188,-0.056887545,0.1378998,-0.18941551,-0.04125112,-0.02437877,-0.06986144,-0.24139927,0.09661408,0.16474505,-0.20559444,0.2443365,-0.22953765,-0.0019856396,0.044476327,0.0016375742,-0.11880056,-0.05370338,0.04407903,-0.123626724,-0.06453935,0.14287663,0.1625024,0.088333435,0.0612035,0.20436317,-0.16588321,0.021608433,0.09745928,-0.007504345,0.27333358,0.06544256,0.009390772,0.24135259,0.036773436,0.17507051,0.18124554,-0.41653576,-0.15537582,0.20175081,0.31821132,0.0475881,0.11293371,-0.07554678,-0.06858994,-0.13139816,0.047222007,0.06605221,0.15323593,0.1241257,-0.043450844,-0.17546566,-0.118677296,0.22255625,0.011961713],[-0.02952362,-0.0958195,-0.1316557,-0.0008696604,-0.080022365,-0.03119499,-0.033914242,-0.12542194,0.0740723,-0.019429998,-0.13214305,-0.12635545,-0.11326046,-0.04901527,-0.020506207,0.043154307,-0.00418745,-0.11961064,-0.107120164,-0.06393048,0.085235566,-0.0057056397,-0.12363043,-0.06529141,-0.09117365,0.007981889,-0.016215399,-0.0350229,0.09696902,-0.090081535,-0.00020170385,-0.045384735,0.021848738,-0.099153355,-0.05934322,0.045467153,-0.08337942,-0.07390068,-0.020961422,-0.097724125,-0.09747764,-0.04052502,-0.028256634,-0.048920438,0.0070587248,-0.1290994,-0.020221978,-0.12186818,0.06573717,0.11380966,-0.11109324,-0.0999059,0.10769612,0.09711048,0.04448005,-0.07896072,0.028646465,-0.0047727935,0.08211748,0.077764004,-0.01414454,0.03516506,-0.114957154,0.012331579],[-0.09415659,0.07493086,-0.114278056,-0.10947878,-0.12870169,-0.059079412,-0.014396997,-0.023831777,0.029911418,-0.12892525,-0.096579365,-0.034392428,-0.0302784,-0.052922297,0.04611118,0.043577436,-0.028730778,-0.015690116,-0.026730279,-0.010640237,-0.07266226,-0.019490778,-0.114864804,0.07514556,0.05699736,-0.08493191,-0.007718207,-0.0853146,-0.02520059,-0.1170264,-0.033880915,-0.06796517,-0.12712042,0.10410617,0.008159936,0.06272845,-0.0048849075,-0.016718287,-0.080735475,0.03297498,0.05732093,-0.0072826594,-0.094796106,0.08594642,-0.03699532,-0.09963129,0.046415027,0.10082186,0.08580781,0.090874575,0.11235975,-0.15361276,0.018423125,0.104076855,-0.098307826,0.008869881,-0.05958508,-0.046254516,0.029403318,-0.015040141,-0.07176704,-0.023937419,0.02567441,-0.07256892],[0.5255443,-0.03249067,-0.6227666,-0.11676819,0.17585438,-0.30806178,0.3566846,0.0035168515,-0.43166402,0.054682247,-1.1955125,0.19017328,-0.2789296,0.48615056,-0.12431056,-0.25949746,-1.0212786,0.25108972,0.07875411,0.41051945,0.11074531,0.20011161,-0.2814905,-0.09069308,-0.08228053,-0.054916408,-0.79527897,0.26420358,-1.488172,-0.42490405,0.13584872,0.22835967,0.18948081,0.35514015,0.056332488,-0.22178487,0.30729473,0.24162884,-0.15222716,-0.05031524,-1.8949527,0.04861605,0.21138182,0.09668046,0.03679187,-1.8651302,0.5114799,0.39814657,-0.013889015,0.4548756,0.037029903,0.047429692,0.15053001,-0.14649248,0.06088902,-0.4995075,-0.03030341,0.063714884,-0.062132966,0.24623463,-0.1387273,0.87906915,0.32627335,-0.5311496],[0.44233114,-0.052170828,-0.254516,-0.49493888,-0.37537727,0.07072997,0.37130705,0.21267182,-0.35301816,0.116051815,-0.89792717,-0.00047681722,-0.044321183,0.16075547,-0.28242812,-0.5822872,-0.75780547,-0.54945,-0.2249364,0.2953124,0.002055144,-0.42673144,-0.059432194,0.00045013602,-0.4015736,-0.22150335,-0.7741788,0.70156646,-0.79498345,-2.047641,0.20073801,-0.203682,0.119931705,0.22162256,0.6488692,-0.32210705,-0.009474964,0.14719863,0.21777824,0.07742178,-2.101129,0.10079013,0.35303727,0.36664125,-0.441202,-2.3822017,0.51977515,0.22264305,0.025810722,-2.4799159,-0.123292275,0.022695376,-0.11643876,-0.17911303,-0.29684642,-0.61993957,0.24034959,-0.22723588,-0.39891398,0.18765062,-0.116736285,-0.14260717,-0.71179795,0.015214528],[-0.08907177,0.064172916,0.09470354,-0.05487574,-0.095723994,0.0035843253,0.08353714,0.08544589,-0.11567758,0.10661581,-0.08987447,-0.00774115,-0.07654007,-0.07043557,-0.028865563,0.004155442,-0.10144894,-0.04338208,0.057623163,-0.020541264,-0.08178509,0.09803722,-0.116876945,-0.05309603,0.103470206,0.0013659437,-0.045292333,-0.06759021,-0.031325966,-0.07784698,-0.02982382,0.085832395,0.05736464,-0.054701257,0.066834874,-0.11293781,-0.028805416,0.07518622,0.025661323,-0.12910354,0.022494376,0.077044755,-0.031308074,0.06755952,-0.10724148,0.07589181,-0.12186919,0.025750203,-0.1248347,-0.039631374,-0.011800587,-0.03807926,-0.04023466,-0.12512864,-0.11769572,0.07471477,0.010854266,0.0020865542,-0.032681007,0.016183913,0.027240723,-0.026951551,-0.014327622,0.0015209519],[0.51375365,-0.640896,-0.43000248,0.4192233,0.18140268,0.00354592,-0.12907438,-0.21199806,-0.28108403,-1.2326286,0.011417407,-0.58226246,0.054938614,0.17771193,-1.0781415,0.21203192,0.39868063,0.3057538,0.075809926,0.4222998,0.25006813,0.034719396,-0.24226329,-0.30951518,0.28695354,-0.3541902,-0.22991973,-0.7087086,-0.30197236,-0.6001821,-0.13330889,0.108916126,0.3251564,-0.30422634,0.027387306,0.14034268,0.106938004,-0.082781196,-0.11178656,0.15082777,0.26488286,-0.072739124,-0.3365522,-0.2780897,0.23004948,0.16985786,0.0050932644,0.0058566793,0.3244902,-0.07744922,-0.791948,0.1789399,-0.48302707,0.31759593,-0.22596185,0.1025941,-0.027776737,-0.17799863,-0.4995513,0.19639134,0.10962847,-0.07684521,-0.067123204,0.23884994],[-0.17391588,-0.09202789,0.012124399,0.18868925,0.20122112,-0.56873244,-0.62901515,-0.24820445,-0.048814125,-0.019529624,0.0576284,0.23101611,0.23943998,-0.33946055,0.16104482,-0.09739851,-0.08230788,-0.15429704,0.12164196,-0.52534956,0.77412957,0.39434165,-1.4106637,-0.16375424,0.14431049,0.060872618,0.10843911,-0.51560766,-0.6085364,0.3699331,-0.12889995,0.0035198152,0.34797966,-1.5363212,-0.11530938,0.16252252,-0.28174654,-0.90155804,-0.40895027,0.20714746,0.15859368,0.12172295,0.13172497,-0.08517112,-0.31965086,-0.07053278,-0.25128585,-0.068943754,-0.51033944,-0.6304652,0.111595064,-0.05421789,0.26001728,-0.09886244,-0.03288281,-0.48865342,-0.0073984396,-0.029944485,0.23878491,0.22121744,0.1686463,0.036598362,0.19176704,0.40145737],[-1.5868056,-2.778195,-0.15088467,-0.064875014,0.070704296,-0.13351221,-0.5086546,-0.1417836,-0.55495167,-0.34476125,-0.0079024965,-0.025879571,-0.024006914,0.49810326,-0.19670123,0.13903287,0.369007,0.4342025,-0.09324785,-0.14984624,-2.326214,-0.20296955,-0.092935935,-0.22095446,-0.08650665,0.33241487,-0.050103888,0.16366224,0.4209786,0.38105822,-0.3632685,-0.027529804,0.1321133,0.627678,0.071108185,-0.25800958,0.09957857,0.30883774,0.30977657,-1.2709398,0.023624739,0.024790742,-0.00065784855,0.042692877,0.017301353,0.21687418,0.8683781,-3.4809566,-0.23417431,-0.31658152,-0.6124611,-1.2481135,0.057631973,0.11406428,-0.6194461,0.07327515,-2.6442163,-0.14384964,0.10562189,0.196179,-0.26507694,0.59826505,0.05576919,0.43087298],[-0.12782954,0.20032363,-0.8279037,-0.014425739,0.2512827,0.51079404,0.1942431,-0.49064633,-1.0358374,-0.851399,-0.40160152,-0.1681932,-0.107671715,-0.016242817,0.2635615,-1.7035558,-0.3559435,-2.5186872,-0.073026516,0.037199695,0.56382453,0.270987,-0.039940093,-0.06127894,-0.46790817,0.08815519,0.5617205,0.62979597,-2.363203,-0.1967837,-0.59989727,-0.07462493,0.09230845,-0.9282965,0.35134837,0.028891228,-0.10803753,-0.6808473,0.132273,0.47136247,-1.0925461,-0.011182398,0.031083403,0.28551552,0.103608504,0.023648415,-0.09365386,0.24453185,0.1277244,0.9145115,0.6259604,0.09681333,0.032166157,-0.2940611,-0.113533765,0.8472713,0.36222285,-0.03172425,0.42221576,-0.20178115,-1.227267,-0.25202,0.20691387,-0.031468544],[-0.9520954,-0.5985384,0.11607217,-0.23259082,-0.16912241,0.043129772,0.13238373,-1.3575267,-0.0044586235,-0.08842379,-0.19599268,-0.49883494,-0.2807812,0.27471268,-0.922702,0.28311488,-0.4313191,-2.2886765,0.033920504,-0.04475945,-1.0903502,-0.5970044,0.6125606,0.1344142,0.1885525,-0.28932416,0.002460457,0.020706585,-0.29981193,-0.11165476,-0.28205135,-1.1355456,-0.19857143,0.26574942,0.21559314,-0.11166736,-0.03696787,-0.92232,0.17573674,-1.2088325,-0.19994225,-0.057411075,-0.3254663,-0.20798923,0.4391482,-0.71367526,-0.18595599,-1.1254933,-0.3367561,-0.7947214,0.24383779,0.0152754,-0.57940084,-0.41057876,-1.0438496,-0.015561772,-0.78358215,0.3231956,-0.38387164,-0.04484255,-0.33689007,-0.36202008,-0.6021542,-0.019583687],[-0.2049789,0.1687047,0.14250031,0.2953297,0.21524787,0.31253427,-0.0504646,-0.3423369,0.22279216,-0.17089495,0.06661586,0.008341564,-0.073753774,-0.33612293,0.02033718,0.31092647,0.1306875,-0.021293348,0.1900627,0.060931426,-0.05258379,0.18185617,-0.048189487,0.10828228,-0.072079524,0.047883634,0.105624236,-0.26062852,-0.1015195,0.076200016,-0.55325884,-0.28403214,-0.31775528,-0.50858885,0.45525143,0.19123243,-0.083713345,-1.3839382,0.19018167,0.323653,0.05710513,0.099993154,0.08250996,0.23594135,0.20911402,0.17229715,-0.95866215,-0.25673634,0.6170095,0.7143062,1.2345376,0.2780501,-0.086750925,-0.3878793,-0.4039682,0.4450588,0.25009757,0.12313928,0.20734161,0.06988322,0.117855325,-0.10364508,0.3577928,-0.011675121],[-0.44076908,-0.15861657,0.24617398,0.10549551,0.18204956,-0.33927888,-0.0045696017,0.40880394,0.22995025,0.14437906,0.14654812,-0.1357861,-0.038838845,0.10916603,-1.2293924,0.014459041,0.46521467,0.6541909,0.37224963,0.111700304,-0.58942825,0.10638389,-0.0020931524,-0.16611716,-0.1802157,0.19961324,-0.25395718,-0.5860219,0.43122274,-0.54388213,0.07821689,-0.070548296,-0.17972507,-0.042091444,-0.7553216,-0.1379927,0.21003607,0.38462597,-1.6457928,-0.17582041,0.30959588,-0.04205461,-0.27012292,-0.057487823,-0.38346606,-0.14707282,0.29365158,-0.14856102,0.18570814,-0.78521526,-0.23780626,-0.063885994,-0.06779342,0.3058524,-0.01868732,-0.2966164,-0.09422931,0.014853997,-0.12966748,0.11332674,0.16254665,0.47914782,0.17380676,-0.1639101],[0.6072829,0.17247204,-0.07962665,-0.06303677,-0.0878433,0.29669833,-0.059209853,0.15264514,-0.063901454,0.23849237,-0.91555303,0.119481966,-0.11186564,0.15110457,0.086835876,0.37074593,0.7945304,-0.46097,0.01774263,0.015537408,0.22480139,-0.06906941,-0.023992509,0.003075886,-0.5230623,0.17317726,0.05220325,0.11551902,-0.9501407,0.35090145,0.09309423,-0.0775396,0.40283102,0.073691875,0.23958568,0.24081303,0.0034862105,-0.08866207,0.045388274,-0.06888083,-0.57631236,-0.0071326047,0.13380583,0.14918344,0.062089726,-0.7976681,-0.19675809,0.23511672,-0.0070566577,0.4726197,0.54860204,-0.13567998,0.24672265,-0.11504979,0.17831784,-0.022807114,-0.032835327,-0.22669096,0.31401604,0.1538667,-0.6489507,0.072855555,0.09087288,-0.5981028],[0.2325194,0.08181751,-0.51914376,0.19833288,0.12469371,-0.18900824,0.23646432,0.14962406,-0.5415939,-0.07905886,-1.0066493,0.2824686,-0.12617695,0.37549183,0.19471651,-0.6887544,-0.8052826,-1.4383711,0.16453011,0.24823384,-0.0026460094,0.3633104,-0.31808817,-0.036238525,-0.2779607,0.66315657,0.0010378448,0.060856927,-2.2780082,-0.03970732,0.21307814,0.11217818,0.083895795,0.32555,-0.1199274,0.045204762,0.28781828,0.079272024,-0.030735772,-0.026924483,-1.9602685,-0.081774205,0.07791026,0.06821808,0.047722235,-1.2255437,-0.04700465,0.25643453,-0.04342742,0.27879298,0.057000343,0.19465831,0.29737815,-0.06216476,0.17104045,-0.6592927,0.020595627,0.01786222,0.06793129,0.33638877,-0.11993763,-0.19981676,0.1579368,-0.040010605],[-0.8947764,-0.24520482,0.1710689,0.015274052,0.06527028,-0.13260226,-0.050685357,-0.060228266,-0.40453675,0.448091,0.25677234,0.03830924,-0.09266464,0.23672308,-0.72780377,-0.13361748,0.022038499,0.13834226,0.16076477,0.25424945,-0.34741285,0.2858659,-0.074667916,-0.15428904,-0.018506799,0.065010294,0.1887126,-0.30680993,-1.2518481,-0.25929627,-0.33187214,0.18796705,0.32698387,-0.29604462,-0.124118954,-0.15019138,-0.02557686,-0.48680848,-0.5051187,-0.003930067,0.36856437,0.07686034,-0.110183775,-0.40789735,0.2483518,0.109180294,0.19416586,-0.42820913,0.15628281,-0.064314514,-1.2011207,0.07361265,0.03446357,-0.0060781008,-0.45127192,0.26551005,-0.09539488,0.21621881,0.45846656,0.2323353,0.44738242,-0.015621962,0.008971669,0.18166134],[-0.08235679,-0.117902175,-0.03663685,-0.39913815,-0.13088061,0.123350486,0.18144205,0.3348665,-0.1305273,-0.23404059,-0.019724399,0.23765282,-0.17034024,0.26215923,0.18174592,-0.18390605,-0.028234132,0.07685838,-0.04722681,0.10169837,0.3272112,0.12858574,0.29810148,-0.1117562,0.003861905,-0.31682605,0.37579164,0.14738908,-0.4211647,0.17183296,0.098764345,0.118849784,0.044884037,-0.34568158,0.0727206,0.05330534,-0.19408737,-0.119126536,-0.18186963,0.25620252,0.013512352,-0.06366925,0.14208364,0.03740383,0.2088732,0.17490953,-0.45239654,-0.009723614,-0.12196111,0.17424046,0.38959208,0.14645597,0.15375966,0.11587039,0.1470358,-0.25262257,-0.09359828,0.17081231,0.19505557,-0.5756871,-1.0286978,0.23398443,0.07577036,-0.22846943],[-0.032784015,-0.0073316097,0.042521402,-0.12909868,-0.13350156,-0.07120639,0.01599677,0.075642176,-0.104129076,0.051803842,-0.002702707,0.10121626,-0.07900661,-0.038959414,0.040530384,-0.119068235,0.070112266,-0.059774663,0.015372557,-0.08325764,0.100287765,0.0381494,0.0155207515,-0.060558468,-0.09083632,0.0006735468,-0.08609772,-0.0052396506,0.09985598,0.035161898,-0.043420333,-0.054594412,0.042436894,-0.10024263,-0.10932531,-0.010202572,0.06394591,-0.07934353,-0.02797434,-0.06581831,0.07731514,-0.06121652,-0.027183987,0.058160365,-0.061164156,0.11057107,-0.06728168,-0.04287207,-0.0007168971,-0.067976914,-0.12256111,-0.0997068,-0.112578064,0.102623984,-0.00065237243,-0.07082415,0.04683444,-0.002796871,-0.070365414,0.07276538,-0.08127488,-0.08755343,0.07925469,0.052727874],[0.54144967,0.25658223,0.0009584984,-0.27818507,0.067341745,0.19432662,0.052692637,0.40763214,0.07292823,0.12062459,0.07700636,-0.09901101,0.32392925,0.06495865,0.10221236,0.07811196,-0.76487035,0.29670528,-0.20237266,0.042419437,0.34975913,-0.20986725,-0.100316234,0.25031906,0.054408986,-0.61424065,0.19744311,0.24061067,-0.0895159,0.15558238,0.12860495,0.051976867,-0.048728753,0.1980461,0.04920882,-0.070045955,-0.23838708,-0.20757866,-0.042234253,0.2188853,0.0030117421,-0.09335186,-0.042125918,0.0118402075,0.02421181,0.041762497,-0.3133329,0.009703295,0.13028526,0.47221947,0.046224892,0.2386564,0.0460856,-0.38421285,0.2272414,0.16282703,0.1326996,-0.0062129153,-0.06772373,-0.20962615,-0.05658423,0.07063191,-0.16447441,-0.1752926],[0.40456176,-0.06878681,-0.0159843,0.09995252,0.39137155,0.2523473,-0.13913612,0.5027042,-0.032003786,0.35308546,-0.1937791,-0.0030959446,0.1838689,-0.40664354,0.6125094,0.12794738,1.2250937,-1.2106638,0.21751998,-0.30737442,0.20694241,0.36687273,0.4113803,0.23181519,-0.022676256,0.069010995,-0.048958927,0.3821012,-2.8575118,-0.26524433,0.18623722,-0.18714426,-0.12502697,0.6899193,-0.16983989,0.009355156,0.027938925,0.28955668,0.07926576,-0.06172614,-0.06379489,0.08507742,-0.08021741,-0.20327911,-0.07499022,-0.077596344,-0.6634154,0.17516015,-0.45509008,-2.5836682,-0.35718012,-0.2783846,-0.028241899,-0.09806557,-0.0033910554,-0.9480991,-0.42403308,-0.0792002,0.15225871,-0.009530157,-0.43709937,-0.080548875,-0.4084698,0.4928043],[0.21265005,0.13755949,0.17306522,0.031538818,-1.4200532,-0.121075965,-0.3728377,0.041041967,0.20527603,-0.03099468,0.06959978,-0.017700937,0.07689759,0.5145023,-0.042811126,-0.016025878,-0.5962133,0.13842157,0.06507274,-0.44165975,0.25179943,-1.0981622,-0.040161327,0.30051443,0.12293941,-0.16674827,0.1295446,0.35582095,-0.48937482,0.0963068,0.22335146,-0.457134,-0.16280475,0.3744435,-0.15769203,0.17588194,-0.25721684,0.29738882,-0.14669833,0.27626538,0.1594718,-0.047032617,-0.09301654,-0.2622655,-1.2240391,0.18807566,-0.2315303,-0.044008005,-0.069066055,-0.5295564,-0.11882973,0.050577912,-0.094242886,-0.3291899,0.33855346,-0.17281313,0.15107976,0.13788612,0.100931495,-0.7226666,-0.23240119,0.31029797,-0.17218174,0.14067237],[0.016945621,0.19220923,0.12224975,0.04317847,0.5022983,0.39034215,-0.49518567,-1.6454414,0.2851309,0.3886923,0.025143389,0.1996266,0.044753492,0.011030467,0.29061842,0.2655455,0.7379773,-0.15814368,-0.7927802,-0.015104681,0.21749198,0.36537963,0.36720672,0.15603045,0.18800569,-0.36313576,0.017809343,-0.31788114,0.7594861,-0.111177064,-1.7061279,-0.087491885,0.33860266,-1.0169979,0.2844922,0.38604516,-0.13180296,-2.6522539,0.46253383,-0.3140663,0.22248544,-0.08266283,0.32108027,0.14507766,0.37562826,0.14865737,-1.1187823,0.29165322,-0.033432335,0.29675686,0.16335945,-0.34774753,0.23489505,-0.27818272,-0.18053244,0.34422514,0.015120832,0.15694968,0.10087152,0.5223667,0.25162092,-0.13235262,0.20410646,-0.31075048],[0.38659978,0.017910862,-0.18276164,-0.04831188,-0.60512006,-0.42454737,0.0035752438,0.4204764,-0.13768865,0.33433652,-0.23037603,0.12599589,-0.20670122,0.27883232,-0.2939123,-0.67068464,0.32547128,2.8716075,-0.06471616,0.052358307,0.046675,-0.03546651,0.02916088,0.07458535,0.010945644,0.28154945,-0.8428648,0.54835695,1.0500715,-0.73084956,0.30128473,-0.52383184,0.30507708,0.309132,-1.0449755,-0.32388368,0.22954786,0.55824476,-0.2124584,0.274655,-1.1441941,-0.086205155,-0.02439399,0.19978553,-0.42359418,-1.754906,0.51873237,0.31681174,-0.094478056,-1.6802144,-0.56586325,-0.13515891,0.33006594,0.23416764,-0.16115312,-0.46193078,0.08965977,-0.35800746,-0.4980138,0.102718666,-0.03603809,-0.21931788,-0.41775215,0.23578854],[0.2258623,0.07527643,0.033236686,0.3704779,-0.24913606,-0.5494735,0.11478318,0.18440184,-0.11339015,-0.2024454,0.17250675,-0.33620793,-0.113039106,-0.19837642,-0.16004218,-0.81345254,0.16754285,-0.32211676,0.3149254,0.050414357,0.23267527,0.37940574,-0.06956632,0.094852455,-0.083920166,0.3044125,-0.15370415,-0.51211244,0.6202126,-0.8069549,0.15507893,0.3388328,0.088398136,-0.24901517,0.08624457,-0.059997015,8.277624e-05,0.027260501,-0.7640531,0.07248928,-0.052500755,0.09682074,-0.8780766,-2.019996,-0.19045787,-0.29275352,0.35206294,0.25413424,0.23152101,-0.70502895,0.20590341,0.019711629,0.15763547,-0.26738232,-0.010287468,-0.5293529,0.22416563,0.16123174,-0.10401001,0.066668786,0.39289698,-1.4562571,-0.10855666,-0.042005792],[-4.1106462,-3.1755254,-0.14719908,-0.15777247,0.05340445,-0.057505656,-1.0263469,-0.14024977,0.019986557,-0.7609204,-0.058471326,0.06869557,0.018809916,0.9093643,0.27629358,-0.0019251228,-0.41175497,0.23857813,-0.008353563,0.4231773,-0.3984563,-0.37161812,0.069069676,-0.42940068,-0.2921203,0.54210556,-0.07592146,-0.17298126,0.42470527,0.5355587,-0.15773869,0.10643675,0.14475678,0.30471033,0.17473818,-0.1172987,0.1514888,0.35542896,0.30066362,-0.72990453,0.036624648,-0.11512883,0.17373973,-0.07317298,0.09004681,0.12322181,0.5805632,-2.789854,-0.43431038,-0.33800715,-0.32306528,-1.08064,0.13191046,0.24250814,0.25202322,-0.19414814,-2.4585397,-0.18555495,0.06702228,0.20650882,-0.57222253,0.45099622,0.22905439,0.32675442]],"bias":[-0.07972626,0.13438307,-0.07095195,0.086676255,-0.08068614,0.22205856,-0.25577986,-0.009985261,0.031079954,0.14156738,0.02277704,0.055031512,0.1689211,0.006218907,-0.05346342,-0.009175198,-0.12907404,-0.21638419,0.048123848,-0.082794406,0.089792654,0.08051768,-0.06979244,0.15138844,-0.0576093,0.008924279,0.011657333,0.15309358,0.20836733,-0.030044727,0.08270292,0.08364912,0.11281323,-0.21697839,-0.26771036,-0.03589405,0.057222858,-0.093485616,-0.14275448,0.20388588,-0.059234582,-0.13800201,-0.027311647,-0.081284955,-0.11287193,-0.17762162,0.034647513,-0.06296071,0.041797113,0.12204669,0.15160723,0.02061284,0.04381332,0.013081672,-0.049009565,0.08796492,-0.094181426,-0.06337997,-0.13311103,-0.15511197,0.11010376,0.04758094,-0.037378326,-0.03310725]},{"activation":"tanh","weights":[[-0.79232305,1.5853255,-0.37977296,0.400089,0.9148668,-0.060758136,1.4363246,-0.9191015,3.2011175,0.32031968,0.76480347,0.57099575,0.08397459,-0.49333173,2.8668401,0.12316963,0.02386542,2.9396012,0.24099886,1.523122,-0.29301992,1.659979,-1.5601537,1.3325319,0.07043822,-0.047955114,-0.16750155,-0.18731152,1.6825049,1.4451439,-0.6573497,-2.4580421,0.59562206,-1.0868834,-0.7657195,-0.15169953,0.48870504,3.0072107,0.046583194,-0.053908184,-0.06811501,0.09784806,-0.66151917,-1.9639789,0.03794036,1.4801323,0.71555287,0.8502941,-2.8244283,-2.4705887,-0.74732035,0.61639756,-0.49061206,-0.6433415,0.84890366,-0.1076089,-0.003929759,-0.22203079,-1.0290586,-0.45971766,1.1277199,-1.2621459,0.54088026,0.7173583]],"bias":[-0.014473509]}]}</script>
+<script type="application/json" id="curves">{"balance":{"run":"balance-seed2","budget":150000,"kept":110000,"rows":[[10000,0.07,0.0,1.0,44.35],[20000,1.3,0.0,0.0,262.91],[30000,2.55,0.7,0.0,414.61],[40000,3.77,0.8,0.0,450.86],[50000,4.89,0.85,0.0,461.87],[60000,6.12,0.8,0.0,454.15],[70000,7.59,0.85,0.0,453.0],[80000,8.62,0.85,0.0,452.11],[90000,9.74,0.85,0.0,459.54],[100000,10.79,0.8,0.0,456.44],[110000,11.86,1.0,0.0,455.6],[120000,12.71,0.95,0.0,456.05],[130000,13.61,0.8,0.0,461.64],[140000,14.2,0.85,0.0,460.49],[150000,14.72,0.85,0.0,461.06]]},"swingup":{"run":"swingup-seed1","budget":300000,"kept":190000,"rows":[[10000,0.05,0.0,1.0,19.42],[20000,0.92,0.0,0.0,308.51],[30000,1.8,0.0,0.0,347.25],[40000,2.67,0.6,0.2,483.29],[50000,3.64,0.75,0.0,610.52],[60000,4.63,0.8,0.05,581.22],[70000,5.63,1.0,0.0,652.32],[80000,6.63,0.9,0.1,596.07],[90000,7.62,0.9,0.05,610.9],[100000,8.61,0.95,0.05,619.84],[110000,9.58,0.95,0.0,637.87],[120000,10.52,0.95,0.05,625.32],[130000,11.53,0.85,0.05,592.88],[140000,12.52,0.95,0.0,636.44],[150000,13.8,0.9,0.0,628.76],[160000,14.92,1.0,0.0,647.67],[170000,15.94,1.0,0.0,646.24],[180000,16.88,0.95,0.05,629.77],[190000,17.82,1.0,0.0,657.14],[200000,18.73,1.0,0.0,652.31],[210000,19.85,1.0,0.0,651.09],[220000,20.62,1.0,0.0,648.14],[230000,21.58,1.0,0.0,645.78],[240000,22.58,1.0,0.0,656.87],[250000,23.67,1.0,0.0,654.67],[260000,24.77,1.0,0.0,648.33],[270000,26.03,0.95,0.0,640.23],[280000,27.33,1.0,0.0,650.22],[290000,28.57,1.0,0.0,650.04],[300000,29.7,1.0,0.0,655.39]]}}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// Equations: KaTeX renders them; if it fails to load, the TeX source stays.
+if (window.katex) {
+  for (const el of document.querySelectorAll('.tex')) {
+    try { katex.render(el.textContent, el, {displayMode: el.tagName === 'DIV', throwOnError: false}); } catch (e) {}
+  }
+}
+
+// ---- physics: the same equations, RK4 and step sizes as rail_pendulum.py ----
+const RAIL_HALF = 2.5, BUMPER_K = 4000, SUBSTEPS = 10, GRAB_W = 12, GRAB_REACH = 0.4, PUSH_ACCEL = 4, DT = 0.001;
+const A_MAX = 10;                                    // the agent's acceleration limit [m/s^2]
+const CART_HW = 0.32, SPRING = 0.25, BLOCK = 0.12;   // drawing sizes [m]
+const P = {mc: 1, m: 1, M: 0.5, L: 1.5, g: 9.81, gamma: 0};
+const st = {x: 0, v: 0, th: 0, om: 0, t: 0, grab: null, push: 0, motor: null};
+let paused = false, holding = false, trail = [], mode = 'agent';
+let tick = 0;                  // physics steps since the start; the agent chooses on every HOLD-th
+
+const Mt = () => P.mc + P.M + P.m;
+const Sm = () => (P.m + P.M / 2) * P.L;
+const In = () => P.m * P.L ** 2 + P.M * P.L ** 2 / 3;
+const wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+
+function force(x, v) {
+  const over = Math.abs(x) - RAIL_HALF;
+  let F = over > 0 ? -Math.sign(x) * BUMPER_K * over : 0;
+  const mt = Mt();
+  if (st.grab !== null) F += mt * GRAB_W * GRAB_W * (st.grab - x) - 2 * mt * GRAB_W * v;
+  return F + st.push * PUSH_ACCEL * mt;
+}
+// DrivenRailPendulum.accelerations: with the motor on, the cart follows st.motor
+// and outside forces (bumpers, mouse, keys) add on top.
+function acc(x, v, th, om) {
+  const mt = Mt(), S = Sm(), I = In(), s = Math.sin(th), c = Math.cos(th);
+  const F = force(x, v), D = mt * I - (S * c) ** 2;
+  if (st.motor === null) {
+    const r1 = S * s * om * om + F, r2 = -S * P.g * s - P.gamma * I * om;
+    return [(I * r1 - S * c * r2) / D, (mt * r2 - S * c * r1) / D];
+  }
+  const a = st.motor, ath = (-S * P.g * s - P.gamma * I * om - S * c * a) / I;
+  return [a + I * F / D, ath - S * c * F / D];
+}
+function deriv(y) { const a = acc(y[0], y[1], y[2], y[3]); return [y[1], a[0], y[3], a[1]]; }
+function rk4(h) {
+  const y = [st.x, st.v, st.th, st.om];
+  const k1 = deriv(y);
+  const k2 = deriv(y.map((a, i) => a + 0.5 * h * k1[i]));
+  const k3 = deriv(y.map((a, i) => a + 0.5 * h * k2[i]));
+  const k4 = deriv(y.map((a, i) => a + h * k3[i]));
+  const n = y.map((a, i) => a + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+  st.x = n[0]; st.v = n[1]; st.th = wrap(n[2]); st.om = n[3]; st.t += h;
+}
+function step(dt) {
+  if (Math.abs(st.x) + 2 * Math.abs(st.v) * dt > RAIL_HALF) {
+    for (let i = 0; i < SUBSTEPS; i++) rk4(dt / SUBSTEPS);
+  } else rk4(dt);
+}
+function place(deg) {
+  const th = deg * Math.PI / 180;
+  st.th = wrap(th); st.om = 0; st.v = 0; st.t = 0;
+  st.x = -Sm() * Math.sin(th) / Mt();     // centre of mass in the middle of the rail
+  trail = []; mapTrail = []; tick = 0;
+}
+
+// ---- the classical controller: energy pumping, then pole placement near the top ----
+const KE = 0.5, CX = 3, CV = 3, CATCH = 0.45, POLE = 3;
+function classic() {
+  const S = Sm(), I = In(), k = S / I, kg = k * P.g;
+  const phi = wrap(st.th - Math.PI);      // tilt from upright (+ = bob to the left)
+  let a;
+  if (Math.abs(phi) < CATCH) {
+    // a = -(k1 x + k2 v + k3 phi + k4 omega), all four poles at -POLE.
+    const p = POLE, k1 = -(p ** 4) / kg, k2 = -4 * p ** 3 / kg;
+    const k4 = (4 * p - k2) / k, k3 = (6 * p * p - k1 + kg) / k;
+    a = -(k1 * st.x + k2 * st.v + k3 * phi + k4 * st.om);
+  } else {
+    const E = 0.5 * I * st.om ** 2 + S * P.g * (1 - Math.cos(st.th));
+    a = KE * (E - 2 * S * P.g) * st.om * Math.cos(st.th) / S - CX * st.x - CV * st.v;
+  }
+  return Math.max(-A_MAX, Math.min(A_MAX, a));
+}
+
+// ---- the reward and the observation ----
+function reward(x, th, om, u) {
+  return (1 - Math.cos(th)) / 2 * (1 - 0.5 * (x / 2.5) ** 2) * 0.5 * (1 + Math.exp(-om * om / 10)) * (1 - u * u / 5);
+}
+const observe = () => [st.x / 2.5, st.v / 5, Math.cos(st.th), Math.sin(st.th), st.om / 10];
+
+// ---- the trained network: rl_policy.Policy in JavaScript ----
+// The weights of policies/swingup.json are embedded at the end of the page.
+// Every HOLD physics steps (20 ms) the network turns the five numbers into
+// u, and the motor holds a = 10 u until the next choice. The sums run in
+// the same order as in rl_policy.py, so the answers are the same.
+const NET = JSON.parse($('net').textContent);
+const HOLD = Math.round(NET.control_dt / DT);
+function network(obs) {
+  let h = obs;
+  for (const L of NET.layers) {
+    const out = [];
+    for (let j = 0; j < L.weights.length; j++) {
+      const row = L.weights[j];
+      let t = L.bias[j];
+      for (let i = 0; i < row.length; i++) t += row[i] * h[i];
+      out.push(t);
+    }
+    h = L.activation === 'relu' ? out.map(z => z > 0 ? z : 0) : L.activation === 'tanh' ? out.map(Math.tanh) : out;
+  }
+  return h[0];
+}
+
+// ---- drawing ----
+const cv = $('demo'), ctx = cv.getContext('2d');
+let W = 0, H = 0, dpr = 1;
+function fit() {
+  dpr = window.devicePixelRatio || 1;
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+}
+const ro = new ResizeObserver(fit);
+ro.observe(cv);
+function colours() {
+  const o = {};
+  for (const s of $('probe').children) o[s.dataset.k] = getComputedStyle(s).color;
+  return o;
+}
+function geom() {
+  const railY = H * 0.52;
+  const s = Math.min((W / 2 - 10) / (RAIL_HALF + CART_HW + SPRING + BLOCK), (Math.min(railY, H - railY) - 22) / P.L);
+  return {s, railY, cx0: W / 2};
+}
+const cartHalfH = s => (0.1 + 0.05 * Math.sqrt(P.mc)) * s;
+function label(v) { return (v < 0 ? '−' : '') + Math.abs(v) + ' m'; }
+function arrow(x1, y, x2, col, w) {
+  const d = Math.sign(x2 - x1);
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2 - d * 8, y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y); ctx.lineTo(x2 - d * 11, y - 6); ctx.lineTo(x2 - d * 11, y + 6); ctx.closePath(); ctx.fill();
+}
+function draw() {
+  if (!W || !H) return;
+  const C = colours(), {s, railY, cx0} = geom();
+  const X = x => cx0 + x * s, Y = y => railY - y * s;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.lineCap = 'round';
+
+  // Rail, distance ticks, bumpers.
+  const end = RAIL_HALF + CART_HW + SPRING;
+  ctx.fillStyle = C.rail;
+  ctx.fillRect(X(-end - BLOCK), railY - 3, 2 * (end + BLOCK) * s, 6);
+  ctx.strokeStyle = C.mut; ctx.fillStyle = C.mut; ctx.lineWidth = 1;
+  ctx.font = '13px Geist, system-ui, sans-serif'; ctx.textAlign = 'center';
+  for (let k = -5; k <= 5; k++) {
+    const x = X(k / 2);
+    ctx.beginPath(); ctx.moveTo(x, railY + 7); ctx.lineTo(x, railY + 12); ctx.stroke();
+    if (k % 2 === 0) ctx.fillText(label(k / 2), x, railY + 28);
+  }
+  for (const side of [1, -1]) {
+    const face = X(side * end);
+    const pressed = Math.max(0, side * st.x - RAIL_HALF);
+    const free = X(side * (RAIL_HALF + CART_HW + Math.min(pressed, SPRING * 0.85)));
+    ctx.fillStyle = C.cart;
+    ctx.fillRect(Math.min(face, face + side * BLOCK * s), railY - 0.24 * s, BLOCK * s, 0.48 * s);
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const px = face + (free - face) * i / 8, py = railY + (i % 8 === 0 ? 0 : (i % 2 ? 6 : -6));
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.stroke();
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(free, railY - 11); ctx.lineTo(free, railY + 11); ctx.stroke();
+  }
+
+  const cx = X(st.x), h = cartHalfH(s);
+  const bx = X(st.x + P.L * Math.sin(st.th)), by = Y(-P.L * Math.cos(st.th));
+
+  // Where the bob should be: straight up from the pivot.
+  ctx.strokeStyle = C.mut; ctx.lineWidth = 1; ctx.setLineDash([3, 5]);
+  ctx.beginPath(); ctx.moveTo(cx, railY); ctx.lineTo(cx, Y(P.L)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(cx, Y(P.L), 5, 0, 2 * Math.PI); ctx.stroke();
+
+  // Trail of the bob.
+  ctx.fillStyle = C.acc;
+  trail.forEach((p, i) => {
+    ctx.globalAlpha = 0.45 * (i + 1) / trail.length;
+    ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.2, 0, 2 * Math.PI); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // Mouse spring while dragging the cart.
+  if (st.grab !== null) {
+    const tx = X(st.grab), ty = railY + h + 16;
+    ctx.strokeStyle = C.mut; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(cx, ty); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(tx, ty, 5, 0, 2 * Math.PI); ctx.stroke();
+  }
+
+  // Cart, with the motor's acceleration as an arrow below it.
+  ctx.fillStyle = C.cart;
+  ctx.fillRect(cx - CART_HW * s, railY - h, 2 * CART_HW * s, 2 * h);
+  if (st.motor !== null && Math.abs(st.motor) > 0.05) {
+    const len = (CART_HW * s + 46) * Math.min(1, Math.abs(st.motor) / A_MAX);
+    arrow(cx, railY + h + 6, cx + Math.sign(st.motor) * Math.max(14, len), C.acc, 3);
+  }
+
+  // Rod, bob, pivot.
+  ctx.strokeStyle = C.mut; ctx.lineWidth = Math.max(2, (2 + 1.6 * P.M) * Math.min(1, s / 100));
+  ctx.beginPath(); ctx.moveTo(cx, railY); ctx.lineTo(bx, by); ctx.stroke();
+  const r = (6 + 5 * Math.sqrt(P.m)) * Math.min(1.2, s / 90);
+  ctx.fillStyle = C.acc; ctx.beginPath(); ctx.arc(bx, by, r, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = C.bg; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, railY, 4, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+
+  // Push arrow.
+  if (st.push) arrow(cx - st.push * (CART_HW * s + 40), railY, cx - st.push * (CART_HW * s + 3), C.ink, 4);
+}
+
+// ---- readouts and controls ----
+const fmt = (v, d) => (v < 0 && Math.abs(v) >= 0.5 * 10 ** -d ? '−' : '') + Math.abs(v).toFixed(d);
+const sgn = (v, d) => (v > 0 && v >= 0.5 * 10 ** -d ? '+' : '') + fmt(v, d);
+function bar(i, v, text) {
+  const c = Math.max(-1, Math.min(1, v)), b = $('b' + i);
+  b.style.left = (c < 0 ? 50 + 50 * c : 50) + '%';
+  b.style.width = Math.abs(50 * c) + '%';
+  $('o' + i).textContent = text;
+}
+function ui() {
+  const u = st.motor === null ? 0 : st.motor / A_MAX;
+  $('r-r').textContent = reward(st.x, st.th, st.om, u).toFixed(2);
+  $('r-phi').textContent = sgn(wrap(Math.PI - st.th) * 180 / Math.PI, 0) + '°';
+  $('r-x').textContent = fmt(st.x, 2);
+  $('r-a').textContent = st.motor === null ? 'off' : fmt(st.motor, 1);
+  observe().forEach((v, i) => bar(i, v, fmt(v, 2)));
+  if (st.motor === null) bar(5, 0, '—'); else bar(5, u, fmt(u, 2));
+}
+
+const HINTS = {
+  agent: 'The trained network, running in your browser. Every 20 ms it reads the five numbers below and sets the cart\'s acceleration. Drop or throw the bob anywhere, or push the cart, and watch it recover.',
+  classic: 'The yardstick: it pumps energy into the swing, then catches the pendulum near the top. It reads the state every 1 ms.',
+  you: 'Motor off: the cart runs free and only your pushes move it. Try Near top, then keep the pendulum up with ← and →.',
+};
+function setMode(m) {
+  mode = m; tick = 0;
+  for (const k of Object.keys(HINTS)) $('m-' + k).setAttribute('aria-pressed', String(k === m));
+  $('mode-hint').textContent = HINTS[m];
+  if (m === 'you') st.motor = null;
+  ui();
+}
+for (const k of Object.keys(HINTS)) $('m-' + k).addEventListener('click', () => setMode(k));
+
+function setPaused(p) { paused = p; $('pause').textContent = p ? 'Play' : 'Pause'; }
+$('pause').addEventListener('click', () => setPaused(!paused));
+$('hang').addEventListener('click', () => { place(5); ui(); });
+$('top').addEventListener('click', () => { place(170); ui(); });
+for (const [id, dir] of [['pl', -1], ['pr', 1]]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => { st.push = dir; b.setPointerCapture(e.pointerId); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { st.push = 0; });
+}
+
+// Mouse / touch on the picture: the cart is pulled, the bob is held, and
+// thrown if it is let go while moving (as in the Python window).
+let grabbing = null, offset = 0, track = [];
+const THROW_WINDOW = 0.08, MAX_THROW = 15;   // s, rad/s
+function throwRate(now) {
+  const recent = track.filter(([t]) => now - t <= THROW_WINDOW);
+  if (recent.length < 2 || recent[recent.length - 1][0] - recent[0][0] < 0.01) return 0;
+  let turn = 0;
+  for (let i = 1; i < recent.length; i++) {
+    const d = recent[i][1] - recent[i - 1][1];
+    turn += d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
+  }
+  const rate = turn / (recent[recent.length - 1][0] - recent[0][0]);
+  return Math.max(-MAX_THROW, Math.min(MAX_THROW, rate));
+}
+function local(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function onCart(mx, my) {
+  const {s, railY, cx0} = geom();
+  return Math.abs(mx - (cx0 + st.x * s)) <= CART_HW * s + 8 && Math.abs(my - railY) <= cartHalfH(s) + 10;
+}
+function aim(mx) {
+  const {s, cx0} = geom(), reach = RAIL_HALF + GRAB_REACH;
+  st.grab = Math.max(-reach, Math.min(reach, (mx - cx0) / s - offset));
+}
+function point(mx, my) {
+  const {s, railY, cx0} = geom();
+  const dx = mx - (cx0 + st.x * s), dy = my - railY;
+  if (!dx && !dy) return;
+  st.th = Math.atan2(dx, dy); st.om = 0; st.v = 0; trail = [];
+}
+function hold(e) {
+  const [mx, my] = local(e);
+  point(mx, my);
+  track.push([e.timeStamp / 1000, st.th]);
+  if (track.length > 50) track.shift();
+}
+cv.addEventListener('pointerdown', e => {
+  const [mx, my] = local(e);
+  cv.setPointerCapture(e.pointerId);
+  cv.focus({preventScroll: true});
+  if (onCart(mx, my)) { grabbing = 'cart'; offset = (mx - geom().cx0) / geom().s - st.x; aim(mx); }
+  else { grabbing = 'bob'; holding = true; track = []; hold(e); }
+  e.preventDefault();
+});
+cv.addEventListener('pointermove', e => {
+  const [mx, my] = local(e);
+  if (grabbing === 'cart') aim(mx);
+  else if (grabbing === 'bob') hold(e);
+  else cv.style.cursor = onCart(mx, my) ? 'ew-resize' : 'grab';
+});
+function release(e) {
+  if (grabbing === 'cart') st.grab = null;
+  if (grabbing === 'bob') {
+    holding = false;
+    if (e.type === 'pointerup') { hold(e); st.om = throwRate(e.timeStamp / 1000); }
+  }
+  grabbing = null;
+}
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointercancel', release);
+const keyDir = {ArrowLeft: -1, ArrowRight: 1};
+cv.addEventListener('keydown', e => {
+  if (e.key in keyDir) { st.push = keyDir[e.key]; e.preventDefault(); }
+  else if (e.key === ' ') { setPaused(!paused); e.preventDefault(); }
+  else if (e.key === 'r' || e.key === 'R') { place(5); ui(); }
+  else if (e.key === 't' || e.key === 'T') { place(170); ui(); }
+});
+cv.addEventListener('keyup', e => { if (e.key in keyDir && st.push === keyDir[e.key]) st.push = 0; });
+cv.addEventListener('blur', () => { st.push = 0; });
+
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('src').textContent); $('copy').textContent = 'Copied'; }
+  catch (e) { $('copy').textContent = 'Select the code to copy it'; }
+  setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
+});
+
+// ---- the reward-factor charts, drawn at their own width ----
+const NS = 'http://www.w3.org/2000/svg';
+const FACTORS = [
+  {f: v => (1 + Math.cos(v * Math.PI / 180)) / 2, max: 180, ticks: [0, 45, 90, 135, 180], fx: v => Math.round(v) + '°', name: 'upright', at: 'tilt'},
+  {f: v => 1 - 0.5 * (v / 2.5) ** 2, max: 2.5, ticks: [0, 0.5, 1, 1.5, 2, 2.5], fx: v => v.toFixed(2) + ' m', name: 'centred', at: 'x ='},
+  {f: v => 0.5 * (1 + Math.exp(-v * v / 10)), max: 10, ticks: [0, 2, 4, 6, 8, 10], fx: v => v.toFixed(1) + ' rad/s', name: 'calm', at: 'ω ='},
+  {f: v => 1 - v * v / 5, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], fx: v => v.toFixed(2), name: 'gentle', at: '|u| ='},
+];
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e);
+  return e;
+}
+function drawChart(i) {
+  const svg = $('c' + i), F = FACTORS[i], w = svg.clientWidth, h = svg.clientHeight;
+  if (!w || !h) return;
+  const m = {l: 40, r: 16, t: 14, b: 30};
+  const px = v => m.l + (w - m.l - m.r) * v / F.max, py = v => m.t + (h - m.t - m.b) * (1 - v);
+  svg.replaceChildren();
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  for (const y of [0, 0.5, 1]) {
+    el('line', {x1: m.l, x2: w - m.r, y1: py(y), y2: py(y), stroke: 'var(--line)', 'stroke-width': 1}, svg);
+    el('text', {x: m.l - 8, y: py(y) + 4, 'text-anchor': 'end'}, svg).textContent = y === 0.5 ? '0.5' : String(y);
+  }
+  F.ticks.forEach((t, k) => {
+    const anchor = k === 0 ? 'start' : k === F.ticks.length - 1 ? 'end' : 'middle';
+    el('text', {x: px(t), y: h - 9, 'text-anchor': anchor}, svg).textContent = F.fx(t).replace(/\.00?(?= |$)/, '').replace(/^(\d+\.\d)0( |$)/, '$1$2');
+  });
+  let d = '';
+  for (let k = 0; k <= 160; k++) { const v = F.max * k / 160; d += (k ? 'L' : 'M') + px(v).toFixed(1) + ' ' + py(F.f(v)).toFixed(1); }
+  el('path', {d, fill: 'none', stroke: 'var(--acc)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+  const hair = el('line', {y1: m.t, y2: h - m.b, stroke: 'var(--mut)', 'stroke-width': 1, visibility: 'hidden'}, svg);
+  const dot = el('circle', {r: 5, fill: 'var(--acc)', stroke: 'var(--pan)', 'stroke-width': 2, visibility: 'hidden'}, svg);
+  const tip = svg.parentElement.querySelector('.tip');
+  const show = v => {
+    v = Math.max(0, Math.min(F.max, v));
+    const x = px(v), y = py(F.f(v));
+    hair.setAttribute('x1', x); hair.setAttribute('x2', x); hair.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('visibility', 'visible');
+    tip.replaceChildren();
+    const b = document.createElement('b'); b.textContent = F.f(v).toFixed(2);
+    tip.append(b, document.createTextNode(F.name + ' at ' + F.at + ' ' + F.fx(v)));
+    tip.style.display = 'block';
+    // Place it relative to the figure (an <svg> has no offsetLeft/offsetTop).
+    const fr = svg.parentElement.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+    const x0 = sr.left - fr.left, left = x0 + x + 12, room = x0 + w - tip.offsetWidth - 4;
+    tip.style.left = Math.max(x0 + 4, Math.min(left, room)) + 'px';
+    tip.style.top = (sr.top - fr.top + 8) + 'px';
+    svg.dataset.v = v;
+  };
+  const hide = () => { hair.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
+  svg.onpointermove = e => { const r = svg.getBoundingClientRect(); show((e.clientX - r.left - m.l) / (w - m.l - m.r) * F.max); };
+  svg.onpointerleave = hide;
+  svg.onfocus = () => show(svg.dataset.v ? +svg.dataset.v : F.max / 2);
+  svg.onblur = hide;
+  svg.onkeydown = e => {
+    const dir = {ArrowLeft: -1, ArrowRight: 1}[e.key];
+    if (dir) { show((svg.dataset.v ? +svg.dataset.v : F.max / 2) + dir * F.max / 40); e.preventDefault(); }
+  };
+}
+const chartRo = new ResizeObserver(() => FACTORS.forEach((_, i) => drawChart(i)));
+FACTORS.forEach((_, i) => chartRo.observe($('c' + i)));
+
+// Place a figure's tooltip next to a point (x, y) inside element `box`.
+function placeTip(tip, fig, box, x, y) {
+  const fr = fig.getBoundingClientRect(), br = box.getBoundingClientRect();
+  const x0 = br.left - fr.left, left = x0 + x + 14, room = x0 + br.width - tip.offsetWidth - 4;
+  tip.style.left = Math.max(x0 + 4, Math.min(left, room)) + 'px';
+  tip.style.top = Math.max(0, br.top - fr.top + y - tip.offsetHeight - 10) + 'px';
+}
+const pct = v => Math.round(100 * v) + '%';
+
+// ---- training curves: success and bumper hits over the 20 test starts ----
+const CURVES = JSON.parse($('curves').textContent);
+const CURVE_SVG = {balance: 't0', swingup: 't1'};
+function drawCurve(key) {
+  const svg = $(CURVE_SVG[key]), C = CURVES[key], rows = C.rows, w = svg.clientWidth, h = svg.clientHeight;
+  if (!w || !h) return;
+  const m = {l: 44, r: 70, t: 26, b: 30}, xmax = C.budget;
+  const px = d => m.l + (w - m.l - m.r) * d / xmax, py = v => m.t + (h - m.t - m.b) * (1 - v);
+  svg.replaceChildren();
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  for (const y of [0, 0.5, 1]) {
+    el('line', {x1: m.l, x2: w - m.r, y1: py(y), y2: py(y), stroke: 'var(--line)', 'stroke-width': 1}, svg);
+    el('text', {x: m.l - 8, y: py(y) + 4, 'text-anchor': 'end'}, svg).textContent = pct(y);
+  }
+  for (let k = 0; k <= 3; k++) {
+    const d = xmax * k / 3;
+    el('text', {x: px(d), y: h - 9, 'text-anchor': k ? k === 3 ? 'end' : 'middle' : 'start'}, svg).textContent = k ? d / 1000 + 'k' : '0';
+  }
+  const path = (i, colour) => el('path', {
+    d: rows.map((r, k) => (k ? 'L' : 'M') + px(r[0]).toFixed(1) + ' ' + py(r[i]).toFixed(1)).join(''),
+    fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+  path(3, 'var(--ctx)');
+  path(2, 'var(--acc)');
+  // Name both lines at their ends, kept apart.
+  const end = rows[rows.length - 1];
+  let ys = py(end[2]), yb = py(end[3]);
+  if (Math.abs(ys - yb) < 15) { const mid = (ys + yb) / 2, s = ys <= yb ? -1 : 1; ys = mid + 7.5 * s; yb = mid - 7.5 * s; }
+  el('text', {x: px(end[0]) + 8, y: ys + 4}, svg).textContent = 'success';
+  el('text', {x: px(end[0]) + 8, y: yb + 4}, svg).textContent = 'bumper';
+  // The checkpoint that was kept.
+  const kept = rows.find(r => r[0] === C.kept);
+  if (kept) {
+    const kx = px(kept[0]), ky = py(kept[2]);
+    el('circle', {cx: kx, cy: ky, r: 5, fill: 'var(--acc)', stroke: 'var(--pan)', 'stroke-width': 2}, svg);
+    el('text', {x: kx, y: ky - 10, 'text-anchor': 'middle'}, svg).textContent = 'kept';
+  }
+  const hair = el('line', {y1: m.t, y2: h - m.b, stroke: 'var(--mut)', 'stroke-width': 1, visibility: 'hidden'}, svg);
+  const dots = [3, 2].map(i => el('circle', {r: 4, fill: i === 2 ? 'var(--acc)' : 'var(--ctx)', stroke: 'var(--pan)', 'stroke-width': 2, visibility: 'hidden'}, svg));
+  const tip = svg.parentElement.querySelector('.tip');
+  const show = k => {
+    k = Math.max(0, Math.min(rows.length - 1, k));
+    const r = rows[k], x = px(r[0]);
+    hair.setAttribute('x1', x); hair.setAttribute('x2', x); hair.setAttribute('visibility', 'visible');
+    [3, 2].forEach((i, n) => { dots[n].setAttribute('cx', x); dots[n].setAttribute('cy', py(r[i])); dots[n].setAttribute('visibility', 'visible'); });
+    tip.replaceChildren();
+    const b = document.createElement('b'); b.textContent = pct(r[2]);
+    tip.append(b, document.createTextNode(`success, bumper ${pct(r[3])} · after ${r[0].toLocaleString('en')} decisions, ${r[1].toFixed(1)} min`));
+    tip.style.display = 'block';
+    placeTip(tip, svg.parentElement, svg, x, m.t + 30);
+    svg.dataset.k = k;
+  };
+  const hide = () => { hair.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); tip.style.display = 'none'; };
+  const nearest = mx => rows.reduce((b, r, k) => Math.abs(px(r[0]) - mx) < Math.abs(px(rows[b][0]) - mx) ? k : b, 0);
+  svg.onpointermove = e => show(nearest(e.clientX - svg.getBoundingClientRect().left));
+  svg.onpointerleave = hide;
+  svg.onfocus = () => show(svg.dataset.k ? +svg.dataset.k : rows.length - 1);
+  svg.onblur = hide;
+  svg.onkeydown = e => {
+    const dir = {ArrowLeft: -1, ArrowRight: 1}[e.key];
+    if (dir) { show((svg.dataset.k ? +svg.dataset.k : rows.length - 1) + dir); e.preventDefault(); }
+  };
+}
+const curveRo = new ResizeObserver(() => Object.keys(CURVE_SVG).forEach(drawCurve));
+Object.values(CURVE_SVG).forEach(id => curveRo.observe($(id)));
+
+// ---- result bars: a tooltip per bar ----
+{
+  const fig = $('bars'), tip = fig.querySelector('.tip');
+  const show = bar => {
+    tip.textContent = bar.dataset.tip;
+    tip.style.display = 'block';
+    const fr = fig.getBoundingClientRect(), br = bar.getBoundingClientRect();
+    tip.style.whiteSpace = 'normal'; tip.style.maxWidth = Math.min(420, fr.width) + 'px';
+    tip.style.left = Math.max(0, Math.min(br.left - fr.left + 40, fr.width - tip.offsetWidth)) + 'px';
+    tip.style.top = (br.top - fr.top - tip.offsetHeight - 6) + 'px';
+  };
+  for (const bar of fig.querySelectorAll('.bar')) {
+    bar.addEventListener('pointerenter', () => show(bar));
+    bar.addEventListener('focus', () => show(bar));
+    for (const ev of ['pointerleave', 'blur']) bar.addEventListener(ev, () => { tip.style.display = 'none'; });
+  }
+}
+
+// ---- the policy map: the agent's answer for a cart at rest in the middle ----
+// x: the tilt from upright (+ = bob to the right), y: the tilt rate. Each
+// cell is network([0, 0, cos θ, sin θ, ω/10]) with θ = π − tilt, ω = −rate.
+const MAP = {nx: 181, ny: 121, tilt: 180, rate: 8};
+const MM = {l: 40, r: 14, t: 30, b: 46};                 // margins [px]
+const mapCv = $('map'), mapCtx = mapCv.getContext('2d');
+const mapU = new Float32Array(MAP.nx * MAP.ny), mapData = new ImageData(MAP.nx, MAP.ny);
+const mapImg = document.createElement('canvas');
+mapImg.width = MAP.nx; mapImg.height = MAP.ny;
+let mapRows = 0, mapPainted = 0, mapPal = '', mapRamp = null, mapHover = null, mapTrail = [];
+let mapStarted = false, mapVisible = false;   // computed once near the screen; drawn while on it
+const policyAt = (tilt, rate) => { const th = Math.PI - tilt * Math.PI / 180; return network([0, 0, Math.cos(th), Math.sin(th), -rate / 10]); };
+
+// Diverging colours: blue (cart pushed left) through grey to orange (right), mixed in OKLab.
+const DIVERGE = {light: ['#257de0', '#efefef', '#ff4f00'], dark: ['#338ced', '#383838', '#ff4f00']};
+const lin = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const gam = c => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
+function oklab(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16)));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+          1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+          0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+function srgb([L, A, B]) {
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
+  return [gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+          gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+          gam(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)];
+}
+function ramp(which) {                      // 201 colours, for u = −1, −0.99, ..., 1
+  const [a, mid, b] = DIVERGE[which].map(oklab), out = [];
+  for (let k = 0; k <= 200; k++) {
+    const u = k / 100 - 1, end = u < 0 ? a : b;
+    out.push(srgb(mid.map((v, i) => v + (end[i] - v) * Math.abs(u))));
+  }
+  return out;
+}
+const isDark = () => {
+  const t = document.documentElement.dataset.theme;
+  return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+};
+function paintScale() {
+  const r = ramp(mapPal), stops = [];
+  for (let k = 0; k <= 200; k += 20) stops.push(`rgb(${r[k].join(',')}) ${k / 2}%`);
+  $('scale').style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+function paintRows() {
+  const pal = isDark() ? 'dark' : 'light';
+  if (pal !== mapPal) { mapPal = pal; mapRamp = ramp(pal); mapPainted = 0; paintScale(); }
+  if (mapPainted === mapRows) return;
+  for (let k = mapPainted * MAP.nx; k < mapRows * MAP.nx; k++) {
+    const c = mapRamp[Math.round((mapU[k] + 1) * 100)];
+    mapData.data[4 * k] = c[0]; mapData.data[4 * k + 1] = c[1]; mapData.data[4 * k + 2] = c[2]; mapData.data[4 * k + 3] = 255;
+  }
+  mapPainted = mapRows;
+  mapImg.getContext('2d').putImageData(mapData, 0, 0);
+}
+function computeMap() {                     // a few rows at a time, so the page stays smooth
+  const t0 = performance.now();
+  while (mapRows < MAP.ny && performance.now() - t0 < 10) {
+    const rate = MAP.rate * (1 - 2 * mapRows / (MAP.ny - 1));
+    for (let i = 0; i < MAP.nx; i++) mapU[mapRows * MAP.nx + i] = policyAt(MAP.tilt * (2 * i / (MAP.nx - 1) - 1), rate);
+    mapRows++;
+  }
+  if (mapRows < MAP.ny) setTimeout(computeMap, 0);
+}
+const signed = (v, d) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d);
+function drawMap() {
+  const w = mapCv.clientWidth, h = mapCv.clientHeight, d = window.devicePixelRatio || 1;
+  if (!w || !h) return;
+  if (mapCv.width !== Math.round(w * d) || mapCv.height !== Math.round(h * d)) { mapCv.width = Math.round(w * d); mapCv.height = Math.round(h * d); }
+  const C = colours(), c = mapCtx, pw = w - MM.l - MM.r, ph = h - MM.t - MM.b;
+  const X = t => MM.l + pw * (t + MAP.tilt) / (2 * MAP.tilt), Y = r => MM.t + ph * (MAP.rate - r) / (2 * MAP.rate);
+  paintRows();
+  c.setTransform(d, 0, 0, d, 0, 0);
+  c.clearRect(0, 0, w, h);
+  // The values sit on cell centres: stretch the image half a cell past the plot, then clip.
+  const cw = pw / (MAP.nx - 1), ch = ph / (MAP.ny - 1);
+  c.save(); c.beginPath(); c.rect(MM.l, MM.t, pw, ph); c.clip();
+  c.imageSmoothingEnabled = true;
+  c.drawImage(mapImg, MM.l - cw / 2, MM.t - ch / 2, pw + cw, ph + ch);
+  // Dashed: the states with just the energy it takes to reach the top (default settings),
+  // ½ I φ̇² = S g (1 − cos φ). Inside the two curves, around hanging, there is less.
+  const top = t => Math.sqrt(2 * Sm() / In() * P.g * (1 - Math.cos(t * Math.PI / 180)));
+  c.strokeStyle = C.ink; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.globalAlpha = 0.8;
+  for (const s of [1, -1]) {
+    c.beginPath();
+    for (let t = -180; t <= 180; t += 2) { const x = X(t), y = Y(s * top(t)); t === -180 ? c.moveTo(x, y) : c.lineTo(x, y); }
+    c.stroke();
+  }
+  c.setLineDash([]); c.globalAlpha = 1;
+  c.font = '13px Geist, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+  c.lineWidth = 3; c.strokeStyle = C.pan; c.fillStyle = C.ink; c.lineJoin = 'round';
+  const label = 'energy to reach the top', tw = c.measureText(label).width;
+  const lx = Math.max(MM.l + tw / 2 + 6, Math.min(X(-112), MM.l + pw - tw / 2 - 6));   // on the curve, inside the plot
+  const ly = Y(top((lx - MM.l) / pw * 2 * MAP.tilt - MAP.tilt)) - 6;
+  c.strokeText(label, lx, ly); c.fillText(label, lx, ly);
+  // The demo's state, with its last 2.5 s as a trail (broken where the tilt wraps at ±180°).
+  const clampRate = r => Math.max(-MAP.rate, Math.min(MAP.rate, r));
+  if (mapTrail.length > 1) {
+    c.strokeStyle = C.ink; c.lineWidth = 1.5; c.globalAlpha = 0.55; c.lineJoin = 'round';
+    c.beginPath();
+    mapTrail.forEach(([t, r], k) => {
+      const x = X(t), y = Y(clampRate(r));
+      if (k && Math.abs(t - mapTrail[k - 1][0]) < 180) c.lineTo(x, y); else c.moveTo(x, y);
+    });
+    c.stroke(); c.globalAlpha = 1;
+  }
+  const nowT = wrap(Math.PI - st.th) * 180 / Math.PI, nowR = -st.om;
+  c.beginPath(); c.arc(X(nowT), Y(clampRate(nowR)), 6, 0, 2 * Math.PI);
+  c.fillStyle = C.ink; c.fill(); c.lineWidth = 2; c.strokeStyle = C.pan; c.stroke();
+  if (mapHover) {
+    c.strokeStyle = C.ink; c.lineWidth = 1; c.globalAlpha = 0.7;
+    c.beginPath(); c.moveTo(X(mapHover[0]), MM.t); c.lineTo(X(mapHover[0]), MM.t + ph);
+    c.moveTo(MM.l, Y(mapHover[1])); c.lineTo(MM.l + pw, Y(mapHover[1])); c.stroke(); c.globalAlpha = 1;
+  }
+  c.restore();
+  // Axes.
+  c.font = '13px Geist, system-ui, sans-serif'; c.fillStyle = C.mut; c.strokeStyle = C.mut; c.lineWidth = 1;
+  c.textBaseline = 'alphabetic';
+  for (const t of [-180, -90, 0, 90, 180]) {
+    const x = X(t);
+    c.beginPath(); c.moveTo(x, MM.t + ph); c.lineTo(x, MM.t + ph + 5); c.stroke();
+    c.textAlign = t === -180 ? 'start' : t === 180 ? 'end' : 'center';
+    c.fillText(signed(t, 0) + '°', x, MM.t + ph + 20);
+    if (t % 180 === 0) c.fillText(t ? 'hanging' : 'upright', x, MM.t + ph + 37);
+  }
+  c.textAlign = 'end'; c.textBaseline = 'middle';
+  for (const r of [-8, -4, 0, 4, 8]) {
+    const y = Y(r);
+    c.beginPath(); c.moveTo(MM.l - 5, y); c.lineTo(MM.l, y); c.stroke();
+    c.fillText(signed(r, 0), MM.l - 8, y);
+  }
+  c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+  c.fillText('tilt rate (rad/s)', 4, MM.t - 12);
+}
+{
+  const fig = mapCv.parentElement, tip = fig.querySelector('.tip');
+  const show = (t, r) => {
+    t = Math.max(-MAP.tilt, Math.min(MAP.tilt, t)); r = Math.max(-MAP.rate, Math.min(MAP.rate, r));
+    mapHover = [t, r];
+    const a = NET.a_max * policyAt(t, r);
+    tip.replaceChildren();
+    const b = document.createElement('b'); b.textContent = signed(a, 1) + ' m/s²';
+    tip.append(b, document.createTextNode(`${Math.abs(a) < 0.05 ? '' : a > 0 ? 'right ' : 'left '}· tilt ${signed(t, 0)}°, tilt rate ${signed(r, 1)} rad/s`));
+    tip.style.display = 'block';
+    const pw = mapCv.clientWidth - MM.l - MM.r, ph = mapCv.clientHeight - MM.t - MM.b;
+    placeTip(tip, fig, mapCv, MM.l + pw * (t + MAP.tilt) / (2 * MAP.tilt), MM.t + ph * (MAP.rate - r) / (2 * MAP.rate));
+    drawMap();
+  };
+  const hide = () => { mapHover = null; tip.style.display = 'none'; drawMap(); };
+  mapCv.addEventListener('pointermove', e => {
+    const b = mapCv.getBoundingClientRect(), pw = b.width - MM.l - MM.r, ph = b.height - MM.t - MM.b;
+    const fx = (e.clientX - b.left - MM.l) / pw, fy = (e.clientY - b.top - MM.t) / ph;
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) { if (mapHover) hide(); return; }
+    show(MAP.tilt * (2 * fx - 1), MAP.rate * (1 - 2 * fy));
+  });
+  mapCv.addEventListener('pointerleave', hide);
+  mapCv.addEventListener('focus', () => show(...(mapHover || [0, 0])));
+  mapCv.addEventListener('blur', hide);
+  mapCv.addEventListener('keydown', e => {
+    const step = {ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5]}[e.key];
+    if (step) { const [t, r] = mapHover || [0, 0]; show(t + step[0], r + step[1]); e.preventDefault(); }
+  });
+  // Work out the map once it is near the screen; redraw on resize and theme changes.
+  new IntersectionObserver(es => {
+    mapVisible = es[es.length - 1].isIntersecting;
+    if (mapVisible && !mapStarted) { mapStarted = true; computeMap(); }
+  }, {rootMargin: '200px'}).observe(mapCv);
+  const redraw = () => { if (mapStarted) drawMap(); };
+  new ResizeObserver(redraw).observe(mapCv);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+  new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+}
+
+// ---- main loop: physics follows the real clock in 1 ms steps ----
+let last = 0, debt = 0, lastUi = 0;
+function frame(now) {
+  const elapsed = last ? Math.min((now - last) / 1000, 0.1) : 0;
+  last = now;
+  if (!paused && !holding) {
+    debt += elapsed;
+    while (debt >= DT) {
+      if (mode === 'agent') { if (tick % HOLD === 0) st.motor = NET.a_max * network(observe()); }
+      else st.motor = mode === 'classic' ? classic() : null;    // read every 1 ms, like rail_controls.py
+      step(DT);
+      tick++;
+      debt -= DT;
+    }
+    trail.push([st.x + P.L * Math.sin(st.th), -P.L * Math.cos(st.th)]);
+    if (trail.length > 70) trail.shift();
+    mapTrail.push([wrap(Math.PI - st.th) * 180 / Math.PI, -st.om]);
+    if (mapTrail.length > 150) mapTrail.shift();
+  }
+  draw();
+  if (mapVisible) drawMap();
+  if (now - lastUi > 100) { ui(); lastUi = now; }
+  requestAnimationFrame(frame);
+}
+
+// The chosen mode survives a republish of the page.
+window.claude?.hot?.snapshot(() => ({mode}));
+function start(saved) {
+  const d = saved || {};
+  setMode(d.mode in HINTS ? d.mode : 'agent');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+  place(5);
+  fit();
+  ui();
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

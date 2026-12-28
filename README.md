@@ -40,8 +40,9 @@ python3 rail_pendulum.py
 ```
 
 Drag the cart to pull it along the rail, or drag anywhere else to grab the bob.
-Hold Left/Right to push the cart. Sliders set the cart, bob and rod mass, rod
-length, gravity and pivot damping (immediately), plus the start angle and start
+Let go while still moving the mouse to throw the bob: it keeps spinning as fast
+as you were turning it (up to 15 rad/s). Hold Left/Right to push the cart.
+Sliders set the cart, bob and rod mass, rod length, gravity and pivot damping (immediately), plus the start angle and start
 speed (on reset). Space pauses, R resets.
 
 #### Recording and replaying your runs
@@ -90,7 +91,9 @@ A motor makes the cart accelerate exactly like that, however the pendulum
 swings. `None` switches the motor off, so the cart runs free; `0` means the
 motor holds the cart's speed. The file explains the details and has four
 examples: `sequence`, `shake` (resonance), `pump` (swing up to 90°) and
-`calm` (stop the swing and park the cart).
+`calm` (stop the swing and park the cart). Three more swing the pendulum up
+and balance it upright: `classic`, the textbook way, and `swingup` and
+`balance`, which were learned (see below).
 
 ```
 python3 rail_controls.py               # the idea named in RUN
@@ -111,6 +114,50 @@ The live window records its runs as well, motor included: Save writes
 far. A saved run replays exactly as it happened, even after you change the
 idea in `rail_controls.py`. Its file stores the motor's acceleration for every
 timestep, about 34 kB per second of run.
+
+### Teaching the cart to balance — `rl_train.py`
+Instead of writing a control yourself, let the computer learn one by trial
+and error (reinforcement learning). The agent looks at the cart and the rod
+every 20 ms and picks the cart's acceleration, at most 10 m/s². It is paid
+for keeping the rod upright, the cart near the middle, the swing calm and its
+effort small, and an episode ends when the cart touches a bumper. It learns
+with SAC (Soft Actor-Critic) from Stable-Baselines3, on the exact physics of
+`rail_pendulum.py`, with random pushes and the settings changed by up to
+±20%.
+
+The trained agents are in `policies/` and run in plain Python, so watching
+them needs nothing installed:
+
+```
+python3 rail_controls.py swingup          # swing up from hanging, then balance
+python3 rail_controls.py swingup --live   # drop or throw the bob, push with ←/→
+python3 rail_controls.py balance          # trained only to balance near the top
+python3 rail_controls.py classic          # the textbook controller, to compare
+python3 rl_evaluate.py swingup classic    # success rates over many random starts
+python3 rl_evaluate.py swingup classic --show hanging pushed 32   # replay one test run
+```
+
+To train them again, make a virtual environment with the training packages
+(about 1 GB, mostly PyTorch) and run the two stages:
+
+```
+python3.13 -m venv .venv
+.venv/bin/pip install -r requirements-rl.txt
+.venv/bin/python rl_train.py balance      # stage 1: balance, about 10-15 minutes
+.venv/bin/python rl_train.py swingup      # stage 2: swing up and balance, 25-30 minutes
+```
+
+Each stage logs its progress to `runs/` and saves the trained network in
+`policies/`, replacing the one there (`--out` saves it elsewhere); `--seed`
+gives a different agent and `--steps` a longer or shorter training. The
+agents in `policies/` came from `--seed 2` (balance) and `--seed 1`
+(swingup). In the 600 test runs of `rl_evaluate.py` (hanging, anywhere and
+near the top, each calm and pushed), `swingup` ends upright in 598 without
+ever touching a bumper, `balance` in 572 and `classic` in 507; the table it
+prints lists the failed runs, and `--show` replays one. `rl_env.py` is the
+environment (what the agent sees, the reward, the starts and the pushes) and
+`rl_policy.py` runs a trained network as a control. How it all works, with a live demo, is explained in
+[docs/rail_rl_explainer.html](docs/rail_rl_explainer.html).
 
 On macOS, a Python with a recent Tk (for example Homebrew's `python3.13` with
 `python-tk@3.13`) avoids missed button clicks in all the windows.
