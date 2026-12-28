@@ -42,8 +42,19 @@ python3 rail_pendulum.py
 Drag the cart to pull it along the rail, or drag anywhere else to grab the bob.
 Let go while still moving the mouse to throw the bob: it keeps spinning as fast
 as you were turning it (up to 15 rad/s). Hold Left/Right to push the cart.
-Sliders set the cart, bob and rod mass, rod length, gravity and pivot damping (immediately), plus the start angle and start
-speed (on reset). Space pauses, R resets.
+Sliders set the cart, bob and rod mass, rod length, gravity and pivot damping
+(immediately), plus the start angle and start speed (on reset). Space pauses,
+R resets.
+
+The **Map** button (or M) shows the phase map in place of the graphs, and
+again shows the graphs. Across it is the tilt from upright, up how fast the
+tilt changes; a dot marks the pendulum now, with a line for its last 2.5 s,
+and dashed curves the states with just the energy to reach the top. Click or
+drag on the map to put the pendulum in that state, with the cart at rest in
+the middle. When an idea drives the cart (below), the map is coloured by the
+acceleration its control asks for in each state, as on the explainer page:
+orange to the right, blue to the left. The replay window has the map too
+(`rail_map.py`).
 
 #### Recording and replaying your runs
 Everything you do in a run is recorded, timestep by timestep: the mouse, the

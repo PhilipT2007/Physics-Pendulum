@@ -19,6 +19,9 @@ Controls:
                       moving the mouse to throw it: it keeps spinning as fast
                       as you turned it (up to 15 rad/s)
   Left / Right        push the cart while the key is held
+  M                   the phase map in place of the graphs (also the Map
+                      button, see rail_map.py); click or drag on it to put
+                      the pendulum there, with the cart at rest in the middle
   Space               pause / resume
   R                   reset (also the Reset button); the centre of mass starts
                       in the middle of the rail
@@ -64,6 +67,7 @@ from pathlib import Path
 from widgets import ClickButton
 from falling_particle import BG, FG, DIM, GRID, PARTICLE, Y_COLOR, V_COLOR
 from pendulum import Plot, SEGMENT_POOL, nice_step, wrap_angle
+from rail_map import TRAIL_S as MAP_TRAIL_S, PhaseMap
 
 
 # --------------------------------------------------------------------------
@@ -433,6 +437,20 @@ def read_control(control, t, state):
     if not math.isfinite(a):
         raise ControlError(f"the control returned {a} at t = {t:.3f} s")
     return a
+
+
+def map_answer(control, params):
+    """For the phase map (rail_map.py): answer(theta, omega), the cart
+    acceleration control asks for in that state with the cart at rest in the
+    middle, or None if there is no control. A Policy answers without holding
+    anything (Policy.accel_at); any other control is asked as at t = 0."""
+    if control is None:
+        return None
+    if hasattr(control, "accel_at"):
+        return lambda theta, omega: control.accel_at(State(0.0, 0.0, 0.0, theta, omega, params))
+    control = as_control(control)
+    return lambda theta, omega: read_control(control, 0.0,
+                                             State(0.0, 0.0, 0.0, theta, omega, params))
 
 
 def steps(table, repeat=False):
@@ -1056,6 +1074,8 @@ def throw_rate(samples, now):
     return max(-MAX_THROW, min(MAX_THROW, rate))
 PLOT_L, PLOT_R = 750, WIDTH - 15                         # graphs' left and right edges
 PLOT_ROWS = [(75, 181), (209, 315), (343, 449), (477, 583)]   # graphs' top and bottom
+MAP_BOX = (VIEW_W + 1, 66, WIDTH, HEIGHT)                # the phase map, over the graphs
+MAP_TRAIL = round(MAP_TRAIL_S * FPS)                     # frames in the map's trail
 GAP_POOL = 60                 # line pieces for a graph with gaps (motor off)
 SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)                 # replay speeds
 PLOT_POINTS = 2000            # points per curve in the replay graphs
@@ -1390,6 +1410,10 @@ class App:
         self.paused = False
         self.holding_bob = False
         self.bob_track = []           # (time, theta) of the mouse while holding the bob
+        self.placing = False          # holding the pendulum at a point of the phase map
+        self.phase_map = None         # made the first time it is shown (toggle_map)
+        self.map_depends = False      # do the map's colours depend on the settings?
+        self.map_trail = []           # (tilt, tilt rate) of the last MAP_TRAIL frames
         self.dragging_cart = False
         self.grab_offset = 0.0        # mouse x minus cart x when the drag began
         self.keys = {"Left": False, "Right": False}
@@ -1417,7 +1441,10 @@ class App:
         root.bind("<R>", lambda e: self.reset_from_sliders())
         root.bind("<s>", lambda e: self.save_run())
         root.bind("<S>", lambda e: self.save_run())
+        root.bind("<m>", lambda e: self.toggle_map())
+        root.bind("<M>", lambda e: self.toggle_map())
         root.bind("<Escape>", lambda e: root.destroy())
+        self.canvas.bind("<Leave>", lambda e: self.phase_map and self.phase_map.hover())
         for key in ("Left", "Right"):
             root.bind(f"<KeyPress-{key}>", lambda e, k=key: self.on_key(k, True))
             root.bind(f"<KeyRelease-{key}>", lambda e, k=key: self.on_key(k, False))
@@ -1440,7 +1467,7 @@ class App:
         buttons = tk.Frame(panel, bg=BG)
         buttons.grid(row=0, column=0, rowspan=2, sticky="nw", padx=(0, 16))
         actions = [("Reset", self.reset_from_sliders), ("Pause", self.toggle_pause),
-                   ("Save", self.save_run), ("Replay", self.replay_run)]
+                   ("Save", self.save_run), ("Replay", self.replay_run), ("Map", self.toggle_map)]
         if self.idea is not None:
             actions.append(("Replay idea", self.switch_to_replay))
         for text, command in actions:
@@ -1448,6 +1475,8 @@ class App:
             button.pack(pady=2)
             if text == "Pause":
                 self.pause_btn = button
+            elif text == "Map":
+                self.map_btn = button
 
         p = self.params
         # (attribute, label, from, to, resolution, initial value, live?)
@@ -1488,10 +1517,31 @@ class App:
         setattr(self.params, attr, value)
         self.e_ref = self.sim.energy       # new energy baseline for the % readout
         self.update_ranges(force=False)
+        if self.phase_map is not None and self.map_depends:
+            self.phase_map.restart()        # the control reads the settings: new colours
 
     def toggle_pause(self):
         self.paused = not self.paused
         self.pause_btn.config(text="Resume" if self.paused else "Pause")
+
+    def toggle_map(self):
+        """Show the phase map (rail_map.py) in place of the graphs, or the
+        graphs again."""
+        if self.phase_map is None:
+            control = None if self.idea is None else self.idea.control
+            title = ("the rod's state: tilt and tilt rate" if control is None else
+                     f"what {clip(self.idea.name, 24)} asks for: cart acceleration [m/s²]")
+            self.phase_map = PhaseMap(
+                self.canvas, MAP_BOX, title, map_answer(control, self.params),
+                hint="click or drag on the map to put the pendulum there, cart at rest "
+                     "in the middle")
+            self.map_depends = control is not None and not hasattr(control, "accel_at")
+        if self.phase_map.shown:
+            self.phase_map.hide()
+            self.update_plots()
+        else:
+            self.phase_map.show()
+        self.map_btn.config(text="Graphs" if self.phase_map.shown else "Map")
 
     def reset_from_sliders(self):
         """Restart from the start angle and speed. A live idea keeps its own
@@ -1512,6 +1562,7 @@ class App:
     def clear_history(self):
         self.history.clear()
         self.trail.clear()
+        self.map_trail.clear()
         self.record_every = 1
         self.frame_count = 0
         self.e_ref = self.sim.energy
@@ -1550,7 +1601,8 @@ class App:
         rec = simulate_take(take, take.path.stem if take.path else "this run")
         print(rec.summary())
         self.popup = Replay(make_popup(self.root), rec, on_save=lambda: save_take(take),
-                            on_close=lambda: self.replay_closed(resume))
+                            on_close=lambda: self.replay_closed(resume),
+                            map_control=None if self.idea is None else self.idea.control)
 
     def replay_closed(self, resume):
         """The Replay window was closed: carry on if it was running before."""
@@ -1630,15 +1682,28 @@ class App:
         self.bob_track.append((now, theta))
         del self.bob_track[:-50]
         omega = throw_rate(self.bob_track, now) if release else 0.0
+        self.place(self.sim.x, theta, omega)
+
+    def place_from_map(self, event):
+        """Put the pendulum at the state under the mouse on the phase map,
+        with the cart at rest in the middle."""
+        self.phase_map.hover(event.x, event.y)
+        theta, omega = self.phase_map.state_at(event.x, event.y)
+        self.place(0.0, theta, omega)
+
+    def place(self, x, theta, omega):
+        """Put the cart at rest at x and the rod at theta, turning at omega.
+        In a live idea that is a disturbance, so the clock and the graphs
+        carry on; otherwise a new run starts from there."""
         if self.idea is not None:
-            # Live idea: a disturbance, so the clock and the graphs carry on.
             t = self.sim.t
-            self.sim.set_state(self.sim.x, 0.0, theta, omega)
+            self.sim.set_state(x, 0.0, theta, omega)
             self.sim.t = t
             self.trail.clear()
+            self.map_trail.clear()
             self.e_ref = self.sim.energy
             return
-        self.sim.set_state(self.sim.x, 0.0, theta, omega)
+        self.sim.set_state(x, 0.0, theta, omega)
         self.vars["theta0"].set(round(math.degrees(theta)))
         self.vars["v0"].set(0.0)
         self.step_count = 0
@@ -1646,6 +1711,10 @@ class App:
         self.clear_history()
 
     def on_press(self, event):
+        if self.phase_map is not None and self.phase_map.inside(event.x, event.y):
+            self.placing = True
+            self.place_from_map(event)
+            return
         if not self.in_view(event.x):
             return
         if self.on_cart(event.x, event.y):
@@ -1658,13 +1727,19 @@ class App:
             self.set_angle_from_mouse(event)
 
     def on_drag(self, event):
-        if self.dragging_cart:
+        if self.placing:
+            self.place_from_map(event)
+        elif self.dragging_cart:
             self.set_cart_target(event)
         elif self.holding_bob:
             self.set_angle_from_mouse(event)
 
     def on_release(self, event):
-        if self.dragging_cart:
+        if self.placing:
+            self.placing = False
+            self.place_from_map(event)
+            self.last_time = time.perf_counter()
+        elif self.dragging_cart:
             self.dragging_cart = False
             self.sim.grab_target = None
             self.e_ref = self.sim.energy   # dragging changed the energy
@@ -1674,7 +1749,11 @@ class App:
             self.last_time = time.perf_counter()
 
     def on_hover(self, event):
-        if not self.in_view(event.x):
+        if self.phase_map is not None:
+            self.phase_map.hover(event.x, event.y)
+        if self.phase_map is not None and self.phase_map.inside(event.x, event.y):
+            cursor = "crosshair"
+        elif not self.in_view(event.x):
             cursor = ""
         elif self.on_cart(event.x, event.y):
             cursor = "sb_h_double_arrow"
@@ -1735,7 +1814,7 @@ class App:
         sim = self.sim
         sim.push = int(self.keys["Right"]) - int(self.keys["Left"])
 
-        if not self.paused and not self.holding_bob:
+        if not self.paused and not self.holding_bob and not self.placing:
             self.sim_debt += elapsed
             dt = self.params.dt
             while self.sim_debt >= dt:
@@ -1757,6 +1836,8 @@ class App:
                 self.record_every *= 2
             self.trail.append(sim.bob_position())
             del self.trail[:-TRAIL_LEN]
+            self.map_trail.append(PhaseMap.tilt_rate(sim.theta, sim.omega))
+            del self.map_trail[:-MAP_TRAIL]
 
         try:
             self.update_scene()
@@ -1784,7 +1865,11 @@ class App:
                        grab_target=sim.grab_target if self.dragging_cart else None,
                        push=sim.push,
                        accel=None if a is None else max(-1.0, min(1.0, a / self.q4_range)))
-        self.update_plots()
+        if self.phase_map is not None and self.phase_map.shown:
+            self.phase_map.work()
+            self.phase_map.update(sim.theta, sim.omega, self.map_trail, self.params)
+        else:
+            self.update_plots()
 
     def update_hud(self):
         c, sim = self.canvas, self.sim
@@ -1814,6 +1899,8 @@ class App:
             f"PE = {sim.potential:7.2f} J    E = {E:7.2f} J  ({pct} of baseline)"))
         if self.holding_bob:
             state = "HOLDING BOB  "
+        elif self.placing:
+            state = "PLACING  "
         elif self.dragging_cart:
             state = "DRAGGING CART  "
         elif sim.push:
@@ -1828,7 +1915,7 @@ class App:
         if time.perf_counter() < self.notice_until:
             text = self.notice
         else:
-            text = ("[drag cart] pull it  [drag elsewhere] grab bob  [←/→] push  "
+            text = ("[drag cart] pull it  [drag elsewhere] grab bob  [←/→] push  [m] map  "
                     "[space] pause  [r] reset  [s] save  [esc] quit")
         c.itemconfig(self.hud3, text=clip(f"{live}{state}{text}", HUD3_CHARS))
 
@@ -1868,11 +1955,15 @@ class Replay:
 
     root is the window: the main one, or a second one (make_popup). If
     on_save is given, a Save button calls it; it returns a message to show.
-    on_close, if given, is called when the window closes.
+    on_close, if given, is called when the window closes. map_control (or
+    else the idea's control) colours the phase map (the Map button).
     """
 
-    def __init__(self, root, rec: Recording, idea=None, on_save=None, on_close=None):
+    def __init__(self, root, rec: Recording, idea=None, on_save=None, on_close=None,
+                 map_control=None):
         self.root, self.rec, self.idea = root, rec, idea
+        self.map_control = map_control if map_control is not None or idea is None else idea.control
+        self.phase_map = None         # made the first time it is shown (toggle_map)
         self.on_save, self.on_close = on_save, on_close
         self.next_mode = None         # "live" when the Run live button closed the window
         self.time = 0.0               # the moment being shown [s]
@@ -1910,6 +2001,9 @@ class Replay:
             root.bind(f"<{key}>", lambda e: self.change_speed(+1))
         root.bind("<r>", lambda e: self.restart())
         root.bind("<R>", lambda e: self.restart())
+        root.bind("<m>", lambda e: self.toggle_map())
+        root.bind("<M>", lambda e: self.toggle_map())
+        c.bind("<Leave>", lambda e: self.phase_map and self.phase_map.hover())
         root.bind("<Escape>", lambda e: self.close())
         root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -1940,6 +2034,8 @@ class Replay:
         self.play_btn = ClickButton(row, text="Pause", width=9, command=self.toggle_play)
         self.play_btn.pack(side="left", padx=(0, 6))
         ClickButton(row, text="Restart", width=9, command=self.restart).pack(side="left", padx=6)
+        self.map_btn = ClickButton(row, text="Map", width=9, command=self.toggle_map)
+        self.map_btn.pack(side="left", padx=6)
         if self.idea is not None:
             ClickButton(row, text="Run live", width=9,
                         command=self.switch_to_live).pack(side="left", padx=6)
@@ -2037,6 +2133,22 @@ class Replay:
         self.next_mode = "live"
         self.root.destroy()
 
+    def toggle_map(self):
+        """Show the phase map (rail_map.py) in place of the graphs, or the
+        graphs again."""
+        if self.phase_map is None:
+            control = self.map_control
+            who = "the control" if self.idea is None else clip(self.idea.name, 24)
+            title = ("the rod's state: tilt and tilt rate" if control is None else
+                     f"what {who} asks for: cart acceleration [m/s²]")
+            self.phase_map = PhaseMap(self.canvas, MAP_BOX, title,
+                                      map_answer(control, self.rec.params))
+        if self.phase_map.shown:
+            self.phase_map.hide()
+        else:
+            self.phase_map.show()
+        self.map_btn.config(text="Graphs" if self.phase_map.shown else "Map")
+
     def close(self):
         """Esc or the window's close button."""
         try:
@@ -2065,6 +2177,8 @@ class Replay:
     # ---- mouse: click or drag along a graph to jump there ------------------
 
     def over_plots(self, event) -> bool:
+        if self.phase_map is not None and self.phase_map.shown:
+            return False
         return (PLOT_L - 4 <= event.x <= PLOT_R + 4
                 and PLOT_ROWS[0][0] <= event.y <= PLOT_ROWS[-1][1] + 14)
 
@@ -2087,6 +2201,10 @@ class Replay:
 
     def on_hover(self, event):
         cursor = "sb_h_double_arrow" if self.over_plots(event) else ""
+        if self.phase_map is not None:
+            self.phase_map.hover(event.x, event.y)
+            if self.phase_map.inside(event.x, event.y):
+                cursor = "crosshair"
         if self.canvas.cget("cursor") != cursor:
             self.canvas.config(cursor=cursor)
 
@@ -2157,7 +2275,7 @@ class Replay:
             help_ = self.notice
         else:
             help_ = ("[space] play/pause  [←/→] 0.01 s, with shift 1 s  [home/end]  "
-                     "[−/+] speed  " + ("[esc] close" if self.on_close else "[esc] quit"))
+                     "[−/+] speed  [m] map  " + ("[esc] close" if self.on_close else "[esc] quit"))
         c.itemconfig(self.hud3, text=clip(f"REPLAY “{clip(rec.name, 18)}”  {state} at "
                                           f"{self.speed:g}×    {help_}", HUD3_CHARS))
 
@@ -2176,6 +2294,17 @@ class Replay:
                 py = plot.sy(value)
                 c.coords(dot, px - 4, py - 4, px + 4, py + 4)
                 c.itemconfig(dot, state="normal")
+
+        # The phase map, if shown, with the last MAP_TRAIL frames as a trail.
+        if self.phase_map is not None and self.phase_map.shown:
+            trail = []
+            for k in range(MAP_TRAIL - 1, -1, -1):
+                tk_ = rec.t[i] - k / FPS
+                if tk_ >= 0:
+                    j = rec.index(tk_)
+                    trail.append(PhaseMap.tilt_rate(rec.theta[j], rec.omega[j]))
+            self.phase_map.work()
+            self.phase_map.update(rec.theta[i], rec.omega[i], trail, sim.p)
 
         # Buttons and time slider (setting the slider's variable does not
         # call on_slider).
@@ -2271,13 +2400,14 @@ def run_ideas(ideas, default, live=False):
         sys.exit(2)
     if live:
         print("A replay file can only be replayed, not run live.")
-    replay_file(name)
+    replay_file(name, ideas)
 
 
-def replay_file(name):
+def replay_file(name, ideas=None):
     """Replay a saved run: a replay file, given by its name in recordings/
     (such as run-1) or by its path. For the command line, so a problem ends
-    the program with a message."""
+    the program with a message. A run of an idea in ideas (as in
+    rail_controls.py) gets its control's colours on the phase map."""
     path = find_recording(name)
     if path is None:
         files = list_recordings()
@@ -2292,8 +2422,10 @@ def replay_file(name):
         sys.exit(2)
     rec = simulate_take(take, path.stem)
     print(rec.summary())
+    spec = (ideas or {}).get(take.idea)
+    control = spec.get("control") if isinstance(spec, dict) else spec
     root = make_root()
-    Replay(root, rec)
+    Replay(root, rec, map_control=control)
     root.mainloop()
     cancel_pending(root)
 

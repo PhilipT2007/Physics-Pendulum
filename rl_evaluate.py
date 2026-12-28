@@ -147,8 +147,9 @@ def show_runs(ideas, kind, condition, k):
         result, rec = run_test(name, kind, condition, k, keep=True)
         print(f"{rec.name}: {describe(result)}.")
         print(rec.summary())
+        import rail_controls
         root = make_root()
-        Replay(root, rec)
+        Replay(root, rec, map_control=rail_controls.IDEAS[name]["control"])
         root.mainloop()
         cancel_pending(root)
 

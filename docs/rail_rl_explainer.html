@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pendulum balancing with RL</title>
-<meta name="claude:search" content="An explainer of how a reinforcement-learning agent (Soft Actor-Critic) learned to move a cart on a rail so that a pendulum swings up from hanging and balances upright, even when pushed. The live demo runs the trained network, a classical swing-up controller, or lets you push the cart. Below: why upright is unstable, the observation, action and reward, how SAC learns, the training stages and curves, results against the classical controller over 600 test runs, a map of the learned policy, and how it plugs into rail_controls.py. Also called an inverted pendulum or cart-pole swing-up.">
+<meta name="claude:search" content="An explainer of how a reinforcement-learning agent (Soft Actor-Critic) learned to move a cart on a rail so that a pendulum swings up from hanging and balances upright, even when pushed. The live demo runs the trained network or a classical controller, or lets you push the cart, beside a clickable map of the acceleration each controller asks for in every state. Below: why upright is unstable, the reward, how SAC learns, training curves, results over 600 test runs, and how it plugs into rail_controls.py. Also called an inverted pendulum or cart-pole swing-up.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
@@ -114,7 +114,11 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
 .bar:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .mapfig{position:relative;max-width:860px;margin:8px 0 10px}
 #map{display:block;width:100%;aspect-ratio:3/2;max-height:560px;background:var(--pan);border:1px solid var(--line);border-radius:6px;touch-action:pan-y;cursor:crosshair}
-#map:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#map:focus-visible,#hmap:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#hmap{display:block;width:100%;aspect-ratio:4/3;max-height:460px;background:var(--pan);border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair}
+#hmapfig{margin:0 0 14px}
+#hmapfig figcaption{margin-top:6px}
+[hidden]{display:none!important}
 .scale{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;font-size:13px;color:var(--mut);max-width:560px;margin:12px 0 0}
 .scale i{display:block;height:12px;border-radius:3px}
 .scale small{grid-column:2;display:flex;justify-content:space-between;font-size:13px}
@@ -132,7 +136,7 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
   <div class="hero">
    <div>
     <canvas id="demo" tabindex="0" role="img" aria-label="Live simulation: a cart on a rail between two spring bumpers carries a pendulum. A controller accelerates the cart to swing the pendulum up and balance it upright, or you push the cart yourself."></canvas>
-    <p class="hint">Drag anywhere to grab the bob and let go to drop it, or let go while still moving to throw it, or drag the cart to pull it. Click the picture, then hold ← or → to push the cart. This is a JavaScript copy of the Python physics, with the motor, and the agent is the trained network itself.</p>
+    <p class="hint">Drag anywhere to grab the bob and let go to drop it, or let go while still moving to throw it, or drag the cart to pull it. Click the picture, then hold ← or → to push the cart, or press M for the map. This is a JavaScript copy of the Python physics, with the motor, and the agent is the trained network itself.</p>
    </div>
    <div>
     <div class="seg" role="group" aria-label="Who moves the cart">
@@ -141,6 +145,11 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
      <button id="m-you" type="button" aria-pressed="false">You drive</button>
     </div>
     <p class="hint" id="mode-hint">The trained network, running in your browser. Every 20 ms it reads the five numbers below and sets the cart's acceleration. Drop or throw the bob anywhere, or push the cart, and watch it recover.</p>
+    <div class="seg" role="group" aria-label="What to show">
+     <button id="v-num" type="button" aria-pressed="true">Numbers</button>
+     <button id="v-map" type="button" aria-pressed="false">Map</button>
+    </div>
+    <div id="readouts">
     <div class="read">
      <div class="key"><span>Reward now, 0 to 1</span><b id="r-r">0.00</b></div>
      <div><span>Tilt from upright</span><b id="r-phi">0°</b></div>
@@ -156,6 +165,13 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
      <div class="ob"><code>ω/10</code><div class="tr"><i id="b4"></i></div><output id="o4">0.00</output></div>
      <div class="ob out"><code>u = a/10</code><div class="tr"><i id="b5"></i></div><output id="o5">0.00</output></div>
     </div>
+    </div>
+    <figure class="mapfig" id="hmapfig" hidden>
+     <canvas id="hmap" tabindex="0" role="img" aria-label="Map of the demo's state: the tilt from upright across, the tilt rate up, coloured by the cart acceleration the controller asks for in each state, with a dot for the pendulum now and a line for its last 2.5 s. Click or drag on it, or press Enter, to put the pendulum there."></canvas>
+     <div class="tip"></div>
+     <div class="scale" id="hscalebox"><span>−10 m/s² left</span><i id="hscale"></i><span>right +10 m/s²</span><small><span></span><span>0</span><span></span></small></div>
+     <figcaption id="hm-cap"></figcaption>
+    </figure>
     <div class="btns">
      <button id="pause" class="main" type="button">Pause</button>
      <button id="hang" type="button">Hang</button>
@@ -458,7 +474,7 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
    <canvas id="map" tabindex="0" role="img" aria-label="Policy map: the cart acceleration the agent asks for at every tilt and tilt rate, with the cart at rest in the middle. Near upright the colours split along a diagonal: it accelerates towards the side the bob leans or falls to. Around hanging it pumps energy into the swing and switches to braking close to the dashed curves, which mark the energy it takes to reach the top."></canvas>
    <div class="tip"></div>
    <div class="scale"><span>−10 m/s² left</span><i id="scale"></i><span>right +10 m/s²</span><small><span></span><span>0</span><span></span></small></div>
-   <figcaption>Horizontal: the tilt from upright, positive when the bob is right of the cart. The edges are both hanging straight down. Vertical: how fast the tilt changes. Dashed: the states with just the energy it takes to reach the top, for the default settings. The map is exact only for a cart at rest in the middle. Elsewhere, or moving, the agent's answer also depends on x and v. Hover over the map, or tab to it and use the arrow keys, for the values.</figcaption>
+   <figcaption>Horizontal: the tilt from upright, positive when the bob is right of the cart. The edges are both hanging straight down. Vertical: how fast the tilt changes. Dashed: the states with just the energy it takes to reach the top, for the default settings. The map is exact only for a cart at rest in the middle. Elsewhere, or moving, the agent's answer also depends on x and v. Hover over the map, or tab to it and use the arrow keys, for the values. Click it, or press Enter, to start the demo from that state: the dot then shows where the pendulum goes.</figcaption>
   </figure>
   <details>
    <summary>Table view: the acceleration asked for, in m/s²</summary>
@@ -481,6 +497,7 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
    <li><strong>It found the energy it needs by itself.</strong> Near hanging, within 40° of it, the agent switches from pumping to braking within about 0.4 rad/s of the dashed curves. Nobody told it about energy: it found the threshold from the reward alone.</li>
    <li><strong>Hard on the way up, gentle at the top.</strong> Half the map asks for more than 8 m/s². During a swing-up from hanging the agent asks for that much a third of the time, the classical controller a tenth of the time. Once upright, it averages 0.16 m/s², slightly gentler than the classical controller's 0.21 m/s².</li>
   </ul>
+  <p>The demo at the top of the page shows this map too: press Map there, or M. It colours the map for whichever controller drives the cart, so you can compare the agent's map with the classical controller's. The live and replay windows of <code>rail_pendulum.py</code> have the same map, with the Map button or M, and in the live window a click or drag on it puts the pendulum in that state.</p>
  </div>
 </section>
 
@@ -523,8 +540,9 @@ def __call__(self, t, s):
    <thead><tr><th>Command</th><th>What it does</th></tr></thead>
    <tbody>
     <tr><td><code>python3.13 rail_controls.py swingup</code></td><td>simulate the agent from hanging, then replay it</td></tr>
-    <tr><td><code>python3.13 rail_controls.py swingup --live</code></td><td>run it live: drop or throw the bob anywhere, push with ← →</td></tr>
-    <tr><td><code>python3.13 rl_evaluate.py swingup classic balance</code></td><td>the 600 test runs for each, about 1.5 min</td></tr>
+    <tr><td><code>python3.13 rail_controls.py swingup --live</code></td><td>run it live: drop or throw the bob anywhere, push with ← →, and press M for the map, where a click puts the pendulum</td></tr>
+    <tr><td><code>python3.13 rl_evaluate.py swingup classic balance</code></td><td>the 600 test runs for each, about 1.5 min, with the numbers of the failed runs</td></tr>
+    <tr><td><code>python3.13 rl_evaluate.py swingup classic --show hanging pushed 32</code></td><td>replay one test run, for each controller in turn</td></tr>
     <tr><td><code>.venv/bin/python rl_train.py balance --seed 2</code></td><td>train stage 1 again, 10 to 15 min</td></tr>
     <tr><td><code>.venv/bin/python rl_train.py swingup --seed 1</code></td><td>train stage 2 again, 25 to 30 min</td></tr>
    </tbody>
@@ -621,18 +639,18 @@ function place(deg) {
 
 // ---- the classical controller: energy pumping, then pole placement near the top ----
 const KE = 0.5, CX = 3, CV = 3, CATCH = 0.45, POLE = 3;
-function classic() {
+function classic(s = st) {                // s: the state, the demo's own unless given (the map)
   const S = Sm(), I = In(), k = S / I, kg = k * P.g;
-  const phi = wrap(st.th - Math.PI);      // tilt from upright (+ = bob to the left)
+  const phi = wrap(s.th - Math.PI);       // tilt from upright (+ = bob to the left)
   let a;
   if (Math.abs(phi) < CATCH) {
     // a = -(k1 x + k2 v + k3 phi + k4 omega), all four poles at -POLE.
     const p = POLE, k1 = -(p ** 4) / kg, k2 = -4 * p ** 3 / kg;
     const k4 = (4 * p - k2) / k, k3 = (6 * p * p - k1 + kg) / k;
-    a = -(k1 * st.x + k2 * st.v + k3 * phi + k4 * st.om);
+    a = -(k1 * s.x + k2 * s.v + k3 * phi + k4 * s.om);
   } else {
-    const E = 0.5 * I * st.om ** 2 + S * P.g * (1 - Math.cos(st.th));
-    a = KE * (E - 2 * S * P.g) * st.om * Math.cos(st.th) / S - CX * st.x - CV * st.v;
+    const E = 0.5 * I * s.om ** 2 + S * P.g * (1 - Math.cos(s.th));
+    a = KE * (E - 2 * S * P.g) * s.om * Math.cos(s.th) / S - CX * s.x - CV * s.v;
   }
   return Math.max(-A_MAX, Math.min(A_MAX, a));
 }
@@ -795,13 +813,31 @@ const HINTS = {
   classic: 'The yardstick: it pumps energy into the swing, then catches the pendulum near the top. It reads the state every 1 ms.',
   you: 'Motor off: the cart runs free and only your pushes move it. Try Near top, then keep the pendulum up with ← and →.',
 };
+const MAP_CAPS = {
+  agent: 'What the agent asks for in each state, for a cart at rest in the middle: orange to the right, blue to the left. Dashed: just the energy to reach the top. The dot is the pendulum now, the line its last 2.5 s. Click or drag on the map to put the pendulum there.',
+  classic: 'What the classical controller asks for in each state, for a cart at rest in the middle: orange to the right, blue to the left. Dashed: just the energy to reach the top. The dot is the pendulum now, the line its last 2.5 s. Click or drag on the map to put the pendulum there.',
+  you: 'Motor off, so there is nothing to colour: the dot is the pendulum now, the line its last 2.5 s, and the dashed curves the states with just the energy to reach the top. Click or drag on the map to put the pendulum there.',
+};
 function setMode(m) {
   mode = m; tick = 0;
   for (const k of Object.keys(HINTS)) $('m-' + k).setAttribute('aria-pressed', String(k === m));
   $('mode-hint').textContent = HINTS[m];
+  $('hm-cap').textContent = MAP_CAPS[m];
+  $('hscalebox').hidden = m === 'you';
   if (m === 'you') st.motor = null;
   ui();
 }
+// Numbers or the map, beside the demo.
+let view = 'num';
+function setView(w) {
+  view = w;
+  $('v-num').setAttribute('aria-pressed', String(w === 'num'));
+  $('v-map').setAttribute('aria-pressed', String(w === 'map'));
+  $('readouts').hidden = w !== 'num';
+  $('hmapfig').hidden = w !== 'map';
+}
+$('v-num').addEventListener('click', () => setView('num'));
+$('v-map').addEventListener('click', () => setView('map'));
 for (const k of Object.keys(HINTS)) $('m-' + k).addEventListener('click', () => setMode(k));
 
 function setPaused(p) { paused = p; $('pause').textContent = p ? 'Play' : 'Pause'; }
@@ -880,6 +916,7 @@ cv.addEventListener('keydown', e => {
   else if (e.key === ' ') { setPaused(!paused); e.preventDefault(); }
   else if (e.key === 'r' || e.key === 'R') { place(5); ui(); }
   else if (e.key === 't' || e.key === 'T') { place(170); ui(); }
+  else if (e.key === 'm' || e.key === 'M') setView(view === 'map' ? 'num' : 'map');
 });
 cv.addEventListener('keyup', e => { if (e.key in keyDir && st.push === keyDir[e.key]) st.push = 0; });
 cv.addEventListener('blur', () => { st.push = 0; });
@@ -1046,18 +1083,26 @@ Object.values(CURVE_SVG).forEach(id => curveRo.observe($(id)));
   }
 }
 
-// ---- the policy map: the agent's answer for a cart at rest in the middle ----
-// x: the tilt from upright (+ = bob to the right), y: the tilt rate. Each
-// cell is network([0, 0, cos θ, sin θ, ω/10]) with θ = π − tilt, ω = −rate.
+// ---- the maps: what a controller asks for in each state, cart at rest in the middle ----
+// x: the tilt from upright (+ = bob to the right), y: the tilt rate. A field holds one
+// controller's answers u = a / 10 on the grid, with θ = π − tilt and ω = −rate: for the
+// agent network([0, 0, cos θ, sin θ, ω/10]), for the classical controller its rule at
+// x = v = 0. A view draws a field on a canvas: the map below always the agent's, the
+// one beside the demo the field of whichever controller drives the cart (none for You).
 const MAP = {nx: 181, ny: 121, tilt: 180, rate: 8};
 const MM = {l: 40, r: 14, t: 30, b: 46};                 // margins [px]
-const mapCv = $('map'), mapCtx = mapCv.getContext('2d');
-const mapU = new Float32Array(MAP.nx * MAP.ny), mapData = new ImageData(MAP.nx, MAP.ny);
-const mapImg = document.createElement('canvas');
-mapImg.width = MAP.nx; mapImg.height = MAP.ny;
-let mapRows = 0, mapPainted = 0, mapPal = '', mapRamp = null, mapHover = null, mapTrail = [];
-let mapStarted = false, mapVisible = false;   // computed once near the screen; drawn while on it
-const policyAt = (tilt, rate) => { const th = Math.PI - tilt * Math.PI / 180; return network([0, 0, Math.cos(th), Math.sin(th), -rate / 10]); };
+const thetaAt = tilt => Math.PI - tilt * Math.PI / 180;
+function makeField(answer) {
+  const img = document.createElement('canvas');
+  img.width = MAP.nx; img.height = MAP.ny;
+  return {answer, u: new Float32Array(MAP.nx * MAP.ny), data: new ImageData(MAP.nx, MAP.ny), img,
+          rows: 0, painted: 0, pal: '', started: false};
+}
+const FIELDS = {
+  agent: makeField((tilt, rate) => { const th = thetaAt(tilt); return network([0, 0, Math.cos(th), Math.sin(th), -rate / 10]); }),
+  classic: makeField((tilt, rate) => classic({x: 0, v: 0, th: thetaAt(tilt), om: -rate}) / A_MAX),
+};
+let mapTrail = [];
 
 // Diverging colours: blue (cart pushed left) through grey to orange (right), mixed in OKLab.
 const DIVERGE = {light: ['#257de0', '#efefef', '#ff4f00'], dark: ['#338ced', '#383838', '#ff4f00']};
@@ -1092,46 +1137,69 @@ const isDark = () => {
   const t = document.documentElement.dataset.theme;
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
-function paintScale() {
-  const r = ramp(mapPal), stops = [];
-  for (let k = 0; k <= 200; k += 20) stops.push(`rgb(${r[k].join(',')}) ${k / 2}%`);
-  $('scale').style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
-}
-function paintRows() {
+const RAMPS = {};
+let scalePal = '';
+function paintScales() {
   const pal = isDark() ? 'dark' : 'light';
-  if (pal !== mapPal) { mapPal = pal; mapRamp = ramp(pal); mapPainted = 0; paintScale(); }
-  if (mapPainted === mapRows) return;
-  for (let k = mapPainted * MAP.nx; k < mapRows * MAP.nx; k++) {
-    const c = mapRamp[Math.round((mapU[k] + 1) * 100)];
-    mapData.data[4 * k] = c[0]; mapData.data[4 * k + 1] = c[1]; mapData.data[4 * k + 2] = c[2]; mapData.data[4 * k + 3] = 255;
-  }
-  mapPainted = mapRows;
-  mapImg.getContext('2d').putImageData(mapData, 0, 0);
+  if (pal === scalePal) return;
+  scalePal = pal;
+  const r = RAMPS[pal] || (RAMPS[pal] = ramp(pal)), stops = [];
+  for (let k = 0; k <= 200; k += 20) stops.push(`rgb(${r[k].join(',')}) ${k / 2}%`);
+  for (const id of ['scale', 'hscale']) $(id).style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
 }
-function computeMap() {                     // a few rows at a time, so the page stays smooth
-  const t0 = performance.now();
-  while (mapRows < MAP.ny && performance.now() - t0 < 10) {
-    const rate = MAP.rate * (1 - 2 * mapRows / (MAP.ny - 1));
-    for (let i = 0; i < MAP.nx; i++) mapU[mapRows * MAP.nx + i] = policyAt(MAP.tilt * (2 * i / (MAP.nx - 1) - 1), rate);
-    mapRows++;
+function paintField(f) {
+  const pal = isDark() ? 'dark' : 'light';
+  if (pal !== f.pal) { f.pal = pal; f.painted = 0; }
+  if (f.painted === f.rows) return;
+  const r = RAMPS[pal] || (RAMPS[pal] = ramp(pal)), px = f.data.data;
+  for (let k = f.painted * MAP.nx; k < f.rows * MAP.nx; k++) {
+    const c = r[Math.round((f.u[k] + 1) * 100)];
+    px[4 * k] = c[0]; px[4 * k + 1] = c[1]; px[4 * k + 2] = c[2]; px[4 * k + 3] = 255;
   }
-  if (mapRows < MAP.ny) setTimeout(computeMap, 0);
+  f.painted = f.rows;
+  f.img.getContext('2d').putImageData(f.data, 0, 0);
+}
+function computeField(f) {                  // a few rows at a time, so the page stays smooth
+  f.started = true;
+  const t0 = performance.now();
+  while (f.rows < MAP.ny && performance.now() - t0 < 10) {
+    const rate = MAP.rate * (1 - 2 * f.rows / (MAP.ny - 1));
+    for (let i = 0; i < MAP.nx; i++) f.u[f.rows * MAP.nx + i] = f.answer(MAP.tilt * (2 * i / (MAP.nx - 1) - 1), rate);
+    f.rows++;
+  }
+  if (f.rows < MAP.ny) setTimeout(() => computeField(f), 0);
 }
 const signed = (v, d) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d);
-function drawMap() {
-  const w = mapCv.clientWidth, h = mapCv.clientHeight, d = window.devicePixelRatio || 1;
+const clampTilt = t => Math.max(-MAP.tilt, Math.min(MAP.tilt, t));
+const clampRate = r => Math.max(-MAP.rate, Math.min(MAP.rate, r));
+// Put the demo at a state of the map: the cart at rest in the middle, as the map assumes.
+function placeAt(tilt, rate) {
+  st.x = 0; st.v = 0; st.th = wrap(thetaAt(clampTilt(tilt))); st.om = -clampRate(rate); st.t = 0;
+  trail = []; mapTrail = []; tick = 0;
+  ui();
+}
+const views = [
+  {cv: $('map'), field: () => FIELDS.agent, drag: false},
+  {cv: $('hmap'), field: () => mode === 'you' ? null : FIELDS[mode], drag: true},
+];
+function drawView(v) {
+  const w = v.cv.clientWidth, h = v.cv.clientHeight, d = window.devicePixelRatio || 1;
   if (!w || !h) return;
-  if (mapCv.width !== Math.round(w * d) || mapCv.height !== Math.round(h * d)) { mapCv.width = Math.round(w * d); mapCv.height = Math.round(h * d); }
-  const C = colours(), c = mapCtx, pw = w - MM.l - MM.r, ph = h - MM.t - MM.b;
+  if (v.cv.width !== Math.round(w * d) || v.cv.height !== Math.round(h * d)) { v.cv.width = Math.round(w * d); v.cv.height = Math.round(h * d); }
+  const C = colours(), c = v.ctx, pw = w - MM.l - MM.r, ph = h - MM.t - MM.b, f = v.field();
   const X = t => MM.l + pw * (t + MAP.tilt) / (2 * MAP.tilt), Y = r => MM.t + ph * (MAP.rate - r) / (2 * MAP.rate);
-  paintRows();
+  paintScales();
   c.setTransform(d, 0, 0, d, 0, 0);
   c.clearRect(0, 0, w, h);
-  // The values sit on cell centres: stretch the image half a cell past the plot, then clip.
-  const cw = pw / (MAP.nx - 1), ch = ph / (MAP.ny - 1);
   c.save(); c.beginPath(); c.rect(MM.l, MM.t, pw, ph); c.clip();
-  c.imageSmoothingEnabled = true;
-  c.drawImage(mapImg, MM.l - cw / 2, MM.t - ch / 2, pw + cw, ph + ch);
+  if (f) {
+    if (!f.started) computeField(f);
+    paintField(f);
+    // The values sit on cell centres: stretch the image half a cell past the plot, then clip.
+    const cw = pw / (MAP.nx - 1), ch = ph / (MAP.ny - 1);
+    c.imageSmoothingEnabled = true;
+    c.drawImage(f.img, MM.l - cw / 2, MM.t - ch / 2, pw + cw, ph + ch);
+  }
   // Dashed: the states with just the energy it takes to reach the top (default settings),
   // ½ I φ̇² = S g (1 − cos φ). Inside the two curves, around hanging, there is less.
   const top = t => Math.sqrt(2 * Sm() / In() * P.g * (1 - Math.cos(t * Math.PI / 180)));
@@ -1149,7 +1217,6 @@ function drawMap() {
   const ly = Y(top((lx - MM.l) / pw * 2 * MAP.tilt - MAP.tilt)) - 6;
   c.strokeText(label, lx, ly); c.fillText(label, lx, ly);
   // The demo's state, with its last 2.5 s as a trail (broken where the tilt wraps at ±180°).
-  const clampRate = r => Math.max(-MAP.rate, Math.min(MAP.rate, r));
   if (mapTrail.length > 1) {
     c.strokeStyle = C.ink; c.lineWidth = 1.5; c.globalAlpha = 0.55; c.lineJoin = 'round';
     c.beginPath();
@@ -1162,12 +1229,13 @@ function drawMap() {
   const nowT = wrap(Math.PI - st.th) * 180 / Math.PI, nowR = -st.om;
   c.beginPath(); c.arc(X(nowT), Y(clampRate(nowR)), 6, 0, 2 * Math.PI);
   c.fillStyle = C.ink; c.fill(); c.lineWidth = 2; c.strokeStyle = C.pan; c.stroke();
-  if (mapHover) {
+  if (v.hover) {
     c.strokeStyle = C.ink; c.lineWidth = 1; c.globalAlpha = 0.7;
-    c.beginPath(); c.moveTo(X(mapHover[0]), MM.t); c.lineTo(X(mapHover[0]), MM.t + ph);
-    c.moveTo(MM.l, Y(mapHover[1])); c.lineTo(MM.l + pw, Y(mapHover[1])); c.stroke(); c.globalAlpha = 1;
+    c.beginPath(); c.moveTo(X(v.hover[0]), MM.t); c.lineTo(X(v.hover[0]), MM.t + ph);
+    c.moveTo(MM.l, Y(v.hover[1])); c.lineTo(MM.l + pw, Y(v.hover[1])); c.stroke(); c.globalAlpha = 1;
   }
   c.restore();
+  if (!f) { c.strokeStyle = C.line; c.lineWidth = 1; c.strokeRect(MM.l + 0.5, MM.t + 0.5, pw - 1, ph - 1); }
   // Axes.
   c.font = '13px Geist, system-ui, sans-serif'; c.fillStyle = C.mut; c.strokeStyle = C.mut; c.lineWidth = 1;
   c.textBaseline = 'alphabetic';
@@ -1187,44 +1255,77 @@ function drawMap() {
   c.textAlign = 'start'; c.textBaseline = 'alphabetic';
   c.fillText('tilt rate (rad/s)', 4, MM.t - 12);
 }
-{
-  const fig = mapCv.parentElement, tip = fig.querySelector('.tip');
-  const show = (t, r) => {
-    t = Math.max(-MAP.tilt, Math.min(MAP.tilt, t)); r = Math.max(-MAP.rate, Math.min(MAP.rate, r));
-    mapHover = [t, r];
-    const a = NET.a_max * policyAt(t, r);
-    tip.replaceChildren();
-    const b = document.createElement('b'); b.textContent = signed(a, 1) + ' m/s²';
-    tip.append(b, document.createTextNode(`${Math.abs(a) < 0.05 ? '' : a > 0 ? 'right ' : 'left '}· tilt ${signed(t, 0)}°, tilt rate ${signed(r, 1)} rad/s`));
-    tip.style.display = 'block';
-    const pw = mapCv.clientWidth - MM.l - MM.r, ph = mapCv.clientHeight - MM.t - MM.b;
-    placeTip(tip, fig, mapCv, MM.l + pw * (t + MAP.tilt) / (2 * MAP.tilt), MM.t + ph * (MAP.rate - r) / (2 * MAP.rate));
-    drawMap();
+for (const v of views) {
+  const mc = v.cv, fig = mc.parentElement, tip = fig.querySelector('.tip');
+  v.ctx = mc.getContext('2d'); v.hover = null; v.visible = false;
+  const size = () => { const b = mc.getBoundingClientRect(); return {b, pw: b.width - MM.l - MM.r, ph: b.height - MM.t - MM.b}; };
+  const at = e => {                         // the pointer's place on the plot, 0 to 1 across and down
+    const {b, pw, ph} = size();
+    return [(e.clientX - b.left - MM.l) / pw, (e.clientY - b.top - MM.t) / ph];
   };
-  const hide = () => { mapHover = null; tip.style.display = 'none'; drawMap(); };
-  mapCv.addEventListener('pointermove', e => {
-    const b = mapCv.getBoundingClientRect(), pw = b.width - MM.l - MM.r, ph = b.height - MM.t - MM.b;
-    const fx = (e.clientX - b.left - MM.l) / pw, fy = (e.clientY - b.top - MM.t) / ph;
-    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) { if (mapHover) hide(); return; }
-    show(MAP.tilt * (2 * fx - 1), MAP.rate * (1 - 2 * fy));
+  const value = ([fx, fy]) => [MAP.tilt * (2 * fx - 1), MAP.rate * (1 - 2 * fy)];
+  const inside = ([fx, fy]) => fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1;
+  const show = (t, r) => {
+    t = clampTilt(t); r = clampRate(r);
+    v.hover = [t, r];
+    const f = v.field();
+    tip.replaceChildren();
+    const b = document.createElement('b');
+    if (f) {
+      const a = A_MAX * f.answer(t, r);
+      b.textContent = signed(a, 1) + ' m/s²';
+      tip.append(b, document.createTextNode(`${Math.abs(a) < 0.05 ? '' : a > 0 ? 'right ' : 'left '}· tilt ${signed(t, 0)}°, tilt rate ${signed(r, 1)} rad/s`));
+    } else {
+      b.textContent = `${signed(t, 0)}°`;
+      tip.append(b, document.createTextNode(`tilt, tilt rate ${signed(r, 1)} rad/s`));
+    }
+    tip.style.display = 'block';
+    const {pw, ph} = size();
+    placeTip(tip, fig, mc, MM.l + pw * (t + MAP.tilt) / (2 * MAP.tilt), MM.t + ph * (MAP.rate - r) / (2 * MAP.rate));
+    drawView(v);
+  };
+  const hide = () => { v.hover = null; tip.style.display = 'none'; drawView(v); };
+  // Click (or drag) to put the demo there. On the map below, a touch only places with a
+  // tap (click), so that a swipe across it still scrolls the page.
+  let placing = null, lastType = '';
+  mc.addEventListener('pointerdown', e => {
+    lastType = e.pointerType;
+    const p = at(e);
+    if (!inside(p) || (e.pointerType === 'touch' && !v.drag)) return;
+    placing = e.pointerId; holding = true;
+    mc.setPointerCapture(e.pointerId);
+    placeAt(...value(p)); show(...value(p));
+    e.preventDefault();
   });
-  mapCv.addEventListener('pointerleave', hide);
-  mapCv.addEventListener('focus', () => show(...(mapHover || [0, 0])));
-  mapCv.addEventListener('blur', hide);
-  mapCv.addEventListener('keydown', e => {
+  mc.addEventListener('pointermove', e => {
+    const p = at(e);
+    if (placing === e.pointerId) { placeAt(...value(p)); show(...value(p)); return; }
+    if (!inside(p)) { if (v.hover) hide(); return; }
+    show(...value(p));
+  });
+  const letGo = e => { if (placing === e.pointerId) { placing = null; holding = false; } };
+  mc.addEventListener('pointerup', letGo);
+  mc.addEventListener('pointercancel', letGo);
+  mc.addEventListener('click', e => {
+    const p = at(e);
+    if (lastType === 'touch' && !v.drag && inside(p)) { placeAt(...value(p)); show(...value(p)); }
+  });
+  mc.addEventListener('pointerleave', () => { if (placing === null) hide(); });
+  mc.addEventListener('focus', () => show(...(v.hover || [0, 0])));
+  mc.addEventListener('blur', hide);
+  mc.addEventListener('keydown', e => {
     const step = {ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5]}[e.key];
-    if (step) { const [t, r] = mapHover || [0, 0]; show(t + step[0], r + step[1]); e.preventDefault(); }
+    if (step) { const [t, r] = v.hover || [0, 0]; show(t + step[0], r + step[1]); e.preventDefault(); }
+    else if (e.key === 'Enter' || e.key === ' ') { placeAt(...(v.hover || [0, 0])); e.preventDefault(); }
   });
-  // Work out the map once it is near the screen; redraw on resize and theme changes.
-  new IntersectionObserver(es => {
-    mapVisible = es[es.length - 1].isIntersecting;
-    if (mapVisible && !mapStarted) { mapStarted = true; computeMap(); }
-  }, {rootMargin: '200px'}).observe(mapCv);
-  const redraw = () => { if (mapStarted) drawMap(); };
-  new ResizeObserver(redraw).observe(mapCv);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
-  new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+  // Draw it while it is on the screen (and work out its field then); redraw on resize and theme changes.
+  new IntersectionObserver(es => { v.visible = es[es.length - 1].isIntersecting; if (v.visible) drawView(v); },
+                           {rootMargin: '200px'}).observe(mc);
+  new ResizeObserver(() => { if (v.visible) drawView(v); }).observe(mc);
 }
+const redrawMaps = () => { for (const v of views) if (v.visible) drawView(v); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawMaps);
+new MutationObserver(redrawMaps).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 
 // ---- main loop: physics follows the real clock in 1 ms steps ----
 let last = 0, debt = 0, lastUi = 0;
@@ -1246,16 +1347,17 @@ function frame(now) {
     if (mapTrail.length > 150) mapTrail.shift();
   }
   draw();
-  if (mapVisible) drawMap();
+  redrawMaps();
   if (now - lastUi > 100) { ui(); lastUi = now; }
   requestAnimationFrame(frame);
 }
 
-// The chosen mode survives a republish of the page.
-window.claude?.hot?.snapshot(() => ({mode}));
+// The chosen mode and view survive a republish of the page.
+window.claude?.hot?.snapshot(() => ({mode, view}));
 function start(saved) {
   const d = saved || {};
   setMode(d.mode in HINTS ? d.mode : 'agent');
+  setView(d.view === 'map' ? 'map' : 'num');
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
   place(5);
   fit();

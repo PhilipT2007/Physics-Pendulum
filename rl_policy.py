@@ -69,6 +69,17 @@ class Network:
             h = activation(out)
         return h
 
+    def quick(self, inputs):
+        """The same, about 3 times faster with math.sumprod (Python 3.12 and
+        later), but rounded differently in the last digits: for pictures such
+        as the phase map, not for controlling."""
+        if not hasattr(math, "sumprod"):
+            return self(inputs)
+        h = list(inputs)
+        for weights, biases, activation in self.layers:
+            h = activation([math.sumprod(row, h) + bias for row, bias in zip(weights, biases)])
+        return h
+
 
 def load_policy_file(path):
     """Read a policy file (see rl_train.export). Returns its JSON data.
@@ -128,6 +139,14 @@ class Policy:
         if self.net is None:
             self.load()
         return self.net(obs)[0]
+
+    def accel_at(self, s) -> float:
+        """The acceleration it would ask for in state s [m/s²], without
+        holding anything: for the phase map (rail_map.py), which asks
+        thousands of states while the policy drives the cart."""
+        if self.net is None:
+            self.load()
+        return self.a_max * self.net.quick(observe(s))[0]
 
     def __call__(self, t, s):
         if self.net is None:
