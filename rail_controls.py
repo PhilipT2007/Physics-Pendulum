@@ -162,8 +162,17 @@ def classic(t, s):
 # than "swingup"); "swingup" to swing it up from anywhere and keep it there.
 # Both learned with random pushes and settings changed by up to ±20%, so in
 # the live window you can push the cart and grab the bob.
+#
+# Both only know the rod they were trained on (1.5 m ±20%). "anyrod", a
+# larger network, is told the rod: while the motor drives the cart, the rod
+# length L and the masses m and M only matter through one number, the
+# equivalent length l = I/S (rl_policy.rod_length), and the agent sees it.
+# It was trained on rods from 0.5 to 3 m with any split of the mass between
+# bob and rod, so in the live window you can move those sliders while it
+# balances.
 BALANCE = Policy("policies/balance.json")
 SWINGUP = Policy("policies/swingup.json")
+ANYROD = Policy("policies/anyrod.json")
 
 
 # ===========================================================================
@@ -184,6 +193,7 @@ IDEAS = {
     "classic": dict(control=classic, duration=20, params=Params(theta0=math.radians(5))),
     "balance": dict(control=BALANCE, duration=15, params=Params(theta0=math.radians(170))),
     "swingup": dict(control=SWINGUP, duration=20, params=Params(theta0=0.0)),
+    "anyrod": dict(control=ANYROD, duration=25, params=Params(theta0=0.0)),
 }
 
 

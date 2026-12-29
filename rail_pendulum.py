@@ -1535,7 +1535,9 @@ class App:
                 self.canvas, MAP_BOX, title, map_answer(control, self.params),
                 hint="click or drag on the map to put the pendulum there, cart at rest "
                      "in the middle")
-            self.map_depends = control is not None and not hasattr(control, "accel_at")
+            # Does the control read the settings? A Policy knows (reads_settings);
+            # anything else might.
+            self.map_depends = control is not None and getattr(control, "reads_settings", True)
         if self.phase_map.shown:
             self.phase_map.hide()
             self.update_plots()
@@ -1964,6 +1966,7 @@ class Replay:
         self.root, self.rec, self.idea = root, rec, idea
         self.map_control = map_control if map_control is not None or idea is None else idea.control
         self.phase_map = None         # made the first time it is shown (toggle_map)
+        self.map_params = replace(rec.params)   # the settings the map's colours are for
         self.on_save, self.on_close = on_save, on_close
         self.next_mode = None         # "live" when the Run live button closed the window
         self.time = 0.0               # the moment being shown [s]
@@ -2142,7 +2145,7 @@ class Replay:
             title = ("the rod's state: tilt and tilt rate" if control is None else
                      f"what {who} asks for: cart acceleration [m/s²]")
             self.phase_map = PhaseMap(self.canvas, MAP_BOX, title,
-                                      map_answer(control, self.rec.params))
+                                      map_answer(control, self.map_params))
         if self.phase_map.shown:
             self.phase_map.hide()
         else:
@@ -2303,6 +2306,13 @@ class Replay:
                 if tk_ >= 0:
                     j = rec.index(tk_)
                     trail.append(PhaseMap.tilt_rate(rec.theta[j], rec.omega[j]))
+            moved = [name for name in LIVE_SETTINGS
+                     if getattr(sim.p, name) != getattr(self.map_params, name)]
+            if moved:                             # a slider moved in the run: new colours
+                for name in moved:
+                    setattr(self.map_params, name, getattr(sim.p, name))
+                if getattr(self.map_control, "reads_settings", True):
+                    self.phase_map.restart()
             self.phase_map.work()
             self.phase_map.update(rec.theta[i], rec.omega[i], trail, sim.p)
 

@@ -102,9 +102,9 @@ A motor makes the cart accelerate exactly like that, however the pendulum
 swings. `None` switches the motor off, so the cart runs free; `0` means the
 motor holds the cart's speed. The file explains the details and has four
 examples: `sequence`, `shake` (resonance), `pump` (swing up to 90°) and
-`calm` (stop the swing and park the cart). Three more swing the pendulum up
-and balance it upright: `classic`, the textbook way, and `swingup` and
-`balance`, which were learned (see below).
+`calm` (stop the swing and park the cart). Four more swing the pendulum up
+and balance it upright: `classic`, the textbook way, and `swingup`,
+`balance` and `anyrod`, which were learned (see below).
 
 ```
 python3 rail_controls.py               # the idea named in RUN
@@ -169,6 +169,33 @@ prints lists the failed runs, and `--show` replays one. `rl_env.py` is the
 environment (what the agent sees, the reward, the starts and the pushes) and
 `rl_policy.py` runs a trained network as a control. How it all works, with a live demo, is explained in
 [docs/rail_rl_explainer.html](docs/rail_rl_explainer.html).
+
+#### One agent for every rod — `anyrod`
+`swingup` and `balance` know only the rod they were trained on, 1.5 m ±20%,
+and on a much shorter or longer rod they fail. `anyrod` is a larger network
+(two layers of 256 instead of 64) that is also told the rod. While the motor
+drives the cart, the rod length L and the masses m (bob) and M (rod) matter
+only through one number, the equivalent length l = I/S = L(m + M/3)/(m + M/2),
+so the agent reads ln(l / 1 m) as a sixth input, and its spin in units of
+sqrt(g/l). It trained on rods from 0.5 to 3 m with the pendulum's mass split
+any way between bob and rod, so in the live window you can move the rod
+length and mass sliders while it balances.
+
+```
+python3 rail_controls.py anyrod --live                # move the sliders while it balances
+python3 rl_evaluate.py anyrod swingup classic --rods  # 21 rods, 1,260 runs each, about 15 min
+python3 rl_evaluate.py anyrod swingup --rod 0.5 rod --show hanging calm 0   # one run, shortest rod
+.venv/bin/python rl_train.py anyrod --seed 1 --gamma 0.995  # train it again, 2 to 2.5 h
+```
+
+The agent in `policies/anyrod.json` came from `--seed 1 --gamma 0.995`, the
+best of three runs (two seeds at the default γ 0.99, and this one, which looks
+further ahead and did best on the longest rods). It succeeds in all 600 runs of
+the default test, and in 1,245 of the 1,260 runs of the rods test, against 872
+for `classic` and 563 for `swingup`; on no rod does it do worse than `classic`.
+Most of its failures are pushes on the 0.5 and 0.75 m rods with all the mass in
+the bob: there a push moves the cart at the full 10 m/s² the agent can answer
+with, and a short rod falls fast.
 
 On macOS, a Python with a recent Tk (for example Homebrew's `python3.13` with
 `python-tk@3.13`) avoids missed button clicks in all the windows.

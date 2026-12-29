@@ -17,6 +17,12 @@ colours of the map in docs/rail_rl_explainer.html. The dashed curves are the
 states with just the energy it takes to reach the top: between them, around
 hanging, the swing has too little.
 
+The colours are for the settings of the moment. A control that reads them
+(classic, or the anyrod agent, which is told the rod) gets new colours when a
+slider moves; the agents for one rod (swingup, balance) do not look at them.
+A large network takes some seconds for the whole map, so it is worked out
+in passes: a rough picture first, then sharper ones.
+
 It needs only tkinter.
 """
 
@@ -28,12 +34,14 @@ from falling_particle import BG, DIM, FG, GRID
 
 NX, NY = 181, 121             # the map is worked out every 2° and every 0.133 rad/s ...
 TILT, RATE = 180.0, 8.0       # ... from -180° to +180° and from -8 to +8 rad/s
+PASSES = (4, 2, 1)            # but first only every 4th point, for a quick rough picture,
+                              # then every 2nd, then all (each pass reuses the points before)
 A_SCALE = 10.0                # full colour at this acceleration [m/s²]
 TRAIL_S = 2.5                 # the line behind the dot [s]
 TRAIL_PIECES = 8              # line items for it (it breaks where the tilt wraps at ±180°)
 LEFT, MID, RIGHT = "#338ced", "#383838", "#ff4f00"   # the page's colours on a dark background
 PLAIN = "#1b1e26"             # the map without a control
-WORK_S = 0.005                # time per frame for working out the map [s]
+WORK_S = 0.008                # time per frame for working out the map [s]
 FONT = ("Menlo", 10)
 
 
@@ -90,6 +98,42 @@ def signed(v, digits=0):
 
 # ---- the map -----------------------------------------------------------------
 
+def _between(n, m):
+    """For each of n pixels: the map point i to its left and how far it is
+    towards point i + 1 (m points, the first and last on the edges)."""
+    out = []
+    for k in range(n):
+        g = (k + 0.5) * (m - 1) / n
+        i = min(int(g), m - 2)
+        out.append((i, g - i))
+    return out
+
+
+class _Pass:
+    """One pass over the map: every step-th point of every step-th row (step
+    1: all of them), the rows worked out so far, and how far down the
+    picture they are painted. (NX - 1 and NY - 1 must divide by step, so
+    that the pass reaches all four edges.)"""
+
+    def __init__(self, step, pw, ph):
+        self.step = step
+        self.columns = range(0, NX, step)            # the map columns it works out
+        self.nrows = (NY - 1) // step + 1
+        self.xs = _between(pw, len(self.columns))    # where each pixel falls between them
+        self.ys = _between(ph, self.nrows)
+        self.clear()
+
+    def clear(self):
+        self.rows = []                # rows of u = a / A_SCALE worked out, top (+8 rad/s) first
+        self.xrows = []               # ... each spread over the plot's width in pixels
+        self.part = []                # the points of the next row worked out so far
+        self.painted = 0              # pixel rows of the picture painted so far
+
+    @property
+    def worked_out(self) -> bool:
+        return len(self.rows) >= self.nrows
+
+
 class PhaseMap:
     """The map on a tkinter canvas, inside box = (x0, y0, x1, y1), on top of
     whatever is there: show() raises it, hide() hides it again.
@@ -98,8 +142,10 @@ class PhaseMap:
     answer(theta, omega) gives the acceleration [m/s²] a control asks for
     in that state, or None for motor off; leave it out for a map without
     colours. While it is shown, call work() every frame: it works out the
-    map a few rows at a time (WORK_S per frame), so the window stays smooth.
-    update() moves the dot and its trail."""
+    map a few points at a time (WORK_S per frame), so the window stays
+    smooth: first every 4th point, which it paints as a rough picture of the
+    whole map, then every 2nd, then every point (PASSES). update() moves the
+    dot and its trail."""
 
     def __init__(self, canvas, box, title, answer=None, hint=None):
         self.c = c = canvas
@@ -113,12 +159,10 @@ class PhaseMap:
         self.mouse = None             # where the mouse points on the plot, or None
         self.curves_for = None        # the settings the dashed curves were drawn for
         self.pal = ramp()
-        # Where each pixel falls between the map's points (which sit on the plot's edges).
-        self.xs = self._between(self.pw, NX)
-        self.ys = self._between(self.ph, NY)
-        self.rows = []                # rows of u = a / A_SCALE worked out, top (+8 rad/s) first
-        self.xrows = []               # ... each spread over the plot's width in pixels
-        self.painted = 0              # pixel rows of the picture painted so far
+        # The rough pass, then the finer ones (see _Pass), and every point worked
+        # out so far (None: not yet), which the later passes reuse.
+        self.passes = tuple(_Pass(step, self.pw, self.ph) for step in PASSES)
+        self.grid = [[None] * NX for _ in range(NY)]
         self.failed = None            # what went wrong when asking the control
 
         on, later = ("phasemap",), ("phasemap-dyn",)   # later: shown by update()
@@ -178,17 +222,6 @@ class PhaseMap:
         self.dot = c.create_oval(0, 0, 0, 0, fill=FG, outline=BG, width=2, tags=later)
         self.hide()
 
-    @staticmethod
-    def _between(n, m):
-        """For each of n pixels: the map point i to its left and how far it is
-        towards point i + 1 (m points, the first and last on the edges)."""
-        out = []
-        for k in range(n):
-            g = (k + 0.5) * (m - 1) / n
-            i = min(int(g), m - 2)
-            out.append((i, g - i))
-        return out
-
     # ---- where things are -----------------------------------------------------
 
     def sx(self, tilt):
@@ -242,48 +275,82 @@ class PhaseMap:
 
     def restart(self):
         """Work the colours out again (the control's answers changed)."""
-        self.rows, self.xrows, self.painted, self.failed = [], [], 0, None
+        for one in self.passes:
+            one.clear()
+        self.grid = [[None] * NX for _ in range(NY)]
+        self.failed = None
+
+    @property
+    def done(self) -> bool:
+        """Is the whole map worked out and painted?"""
+        return self.passes[-1].painted >= self.ph
 
     # ---- working it out --------------------------------------------------------
 
     def work(self):
-        """Work out and paint the next few rows of the map, if any are left."""
-        if self.answer is None or self.failed or self.painted >= self.ph:
+        """Work out and paint the next few points of the map, if any are
+        left: the rough pass first, then the finer ones, which paint over it."""
+        if self.answer is None or self.failed or self.done:
             return
         end = time.perf_counter() + WORK_S
         try:
-            while len(self.rows) < NY and time.perf_counter() < end:
-                self._row()
+            for one in self.passes:
+                while not one.worked_out and time.perf_counter() < end:
+                    self._row(one, end)
+                if not one.worked_out:
+                    break
         except Exception as err:          # whatever the control raised
             self.failed = str(err) or type(err).__name__
             return
-        self._paint()
+        for one in self.passes:
+            self._paint(one)
 
-    def _row(self):
-        j = len(self.rows)
+    def _row(self, one, end):
+        """Work out points of the next row of a pass until the row is done or
+        the time is up (perf_counter() reaches end): a large network takes
+        longer for a row than a frame has."""
+        j = len(one.rows) * one.step                  # the map row
         rate = RATE * (1 - 2 * j / (NY - 1))
-        row = []
-        for i in range(NX):
-            a = self.answer(*self.theta_omega(TILT * (2 * i / (NX - 1) - 1), rate))
-            row.append(0.0 if a is None else max(-1.0, min(1.0, a / A_SCALE)))
-        self.rows.append(row)
-        self.xrows.append([row[i] + (row[i + 1] - row[i]) * f for i, f in self.xs])
+        row, columns, known = one.part, one.columns, self.grid[j]
+        while len(row) < len(columns):
+            i = columns[len(row)]
+            u = known[i]
+            if u is None:
+                a = self.answer(*self.theta_omega(TILT * (2 * i / (NX - 1) - 1), rate))
+                u = known[i] = 0.0 if a is None else max(-1.0, min(1.0, a / A_SCALE))
+                if time.perf_counter() >= end:
+                    row.append(u)
+                    break
+            row.append(u)
+        if len(row) == len(columns):
+            one.rows.append(row)
+            one.xrows.append([row[i] + (row[i + 1] - row[i]) * f for i, f in one.xs])
+            one.part = []
 
-    def _paint(self):
-        """Paint the pixel rows whose map rows are worked out, smoothly between them."""
-        pal, done, rows = self.pal, len(self.rows), []
-        y = self.painted
+    def _paint(self, one):
+        """Paint the pixel rows of a pass whose rows of points are worked out,
+        smoothly between them."""
+        pal, done, rows = self.pal, len(one.rows), []
+        y = one.painted
         while y < self.ph:
-            j, f = self.ys[y]
+            j, f = one.ys[y]
             if j + 1 >= done:
                 break
-            a, b = self.xrows[j], self.xrows[j + 1]
+            a, b = one.xrows[j], one.xrows[j + 1]
             rows.append("{" + " ".join([pal[int((p + (q - p) * f + 1) * 100 + 0.5)]
                                         for p, q in zip(a, b)]) + "}")
             y += 1
         if rows:
-            self.image.put(" ".join(rows), to=(0, self.painted))
-            self.painted = y
+            self.image.put(" ".join(rows), to=(0, one.painted))
+            one.painted = y
+
+    def progress(self) -> str:
+        """How far working out the map has come, in words."""
+        names = ("a rough picture", "a sharper one", "every point")
+        for k, one in enumerate(self.passes):
+            if not one.worked_out:
+                return f"{names[min(k, len(names) - 1)]} ... {100 * len(one.rows) // one.nrows}%"
+        return "100%"
 
     # ---- every frame -------------------------------------------------------------
 
@@ -341,8 +408,8 @@ class PhaseMap:
             if self.failed:
                 text = f"could not work out the colours: {self.failed}"
                 text = text if len(text) <= 80 else text[:79] + "…"
-            elif self.answer is not None and self.painted < self.ph:
-                text = f"working out the map ... {100 * len(self.rows) // NY}%"
+            elif self.answer is not None and not self.done:
+                text = f"working out the map ... {self.progress()}"
             else:
                 text = "point at the map for its values"
         if c.itemcget(self.readout, "text") != text:
