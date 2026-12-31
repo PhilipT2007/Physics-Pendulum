@@ -216,7 +216,7 @@ pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px 
   <h2>Upright is a balance point that runs away</h2>
   <p>In <code>rail_controls.py</code> a motor makes the cart accelerate exactly as told, <span class="tex">\ddot x = a</span>, whatever the pendulum does. That leaves only the rod's equation of motion, and the cart mass drops out of it:</p>
   <div class="eq tex">I\,\ddot\theta = -S g\sin\theta - \gamma I\,\dot\theta - S\,a\cos\theta</div>
-  <p>Measure the tilt from upright instead, <span class="tex">\varphi = \pi - \theta</span>, positive when the bob leans to the right. With <span class="tex">S = 1.875\ \text{kg·m}</span> and <span class="tex">I = 2.625\ \text{kg·m}^2</span> for the default bob and rod:</p>
+  <p>Measure the tilt from upright instead, <span class="tex">\varphi = \pi - \theta</span>, positive when the bob leans to the right. With <span class="tex">S = 1.875\ \text{kg}{\cdot}\text{m}</span> and <span class="tex">I = 2.625\ \text{kg}{\cdot}\text{m}^2</span> for the default bob and rod:</p>
   <div class="eq tex">\ddot\varphi = \frac{S}{I}\,\bigl(g\sin\varphi - a\cos\varphi\bigr) - \gamma\,\dot\varphi \quad\approx\quad \frac{S}{I}\,\bigl(g\,\varphi - a\bigr) \ \text{ near the top}</div>
   <p>With the cart coasting (<span class="tex">a = 0</span>), any small tilt grows like <span class="tex">e^{\lambda t}</span> with <span class="tex">\lambda = \sqrt{Sg/I}</span>. To hold the bob at a tilt, the cart must accelerate towards the side it leans to at <span class="tex">a = g\tan\varphi</span>, and faster than that to bring it back.</p>
   <div class="figs">
