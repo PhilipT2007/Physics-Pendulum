@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Double pendulum on a rail</title>
+<meta name="claude:search" content="An explainer of a double pendulum hanging from a cart that slides without friction on a rail with spring bumpers. A live demo lets you drag the cart, pull either bob through a spring and start a twin a billionth of a radian away to watch chaos part them. Below, the energies, Lagrange's equations, the 3×3 solve, generalized forces, conservation, normal modes, chaos, the RK4 timestep and a controller that balances both links upright are worked through, with the Python code. Also called a double pendulum on a cart or a double inverted pendulum.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#121315,#ecedef);--mut:light-dark(#585b63,#a3a7af);--pan:light-dark(#f7f7f8,#1c1e21);--line:light-dark(#c8cace,#30333a);--rail:light-dark(#b3b6bc,#5b5f67);--cart:light-dark(#1d2024,#cdd0d5);--acc:#ff4f00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Geist",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.band+.band{border-top:1px solid var(--line)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;font-weight:600;letter-spacing:-.015em;margin:0 0 12px}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:600;letter-spacing:-.01em;margin:0 0 16px;max-width:30ch}
+h3{font-size:19px;line-height:1.25;font-weight:600;margin:28px 0 10px}
+p,li{max-width:68ch}
+p{margin:0 0 14px}
+a{color:inherit;text-underline-offset:3px}
+code,pre{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+code{font-size:.92em;overflow-wrap:anywhere}
+.lede{font-size:18px;color:var(--mut);margin-bottom:24px}
+.hero{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+#demo{display:block;width:100%;aspect-ratio:8/5;max-height:560px;background:var(--pan);border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:grab}
+#demo:focus-visible,button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible,#chaos:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.hint{font-size:14px;color:var(--mut);margin:10px 0 0}
+.read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin-bottom:18px}
+.read div{border-top:2px solid var(--ink);padding-top:6px}
+.read span{display:block;font-size:13px;color:var(--mut)}
+.read b{display:block;font-size:clamp(22px,2.4vw,28px);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
+.read .key{border-top-color:var(--acc)}
+.read .key b{color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border:1px solid var(--ink);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer;touch-action:manipulation}
+button.main{background:var(--ink);color:var(--bg)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:active{background:var(--acc);border-color:var(--acc);color:#fff}
+.sls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+.sl{display:grid;gap:4px;margin-bottom:10px}
+.sl label{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;font-size:14px}
+.sl output{font-variant-numeric:tabular-nums;color:var(--mut)}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--acc);font-size:16px}
+.small{font-size:14px;color:var(--mut);margin:0}
+.scroll{display:flex;gap:6px 18px;overflow-x:auto;white-space:nowrap;padding-top:22px;font-size:15px}
+.scroll a{flex:none;color:var(--mut)}
+.scroll a:hover{color:var(--ink)}
+.eq{overflow-x:auto;overflow-y:hidden;margin:6px 0 18px;padding:4px 0;font-size:17px}
+.katex{font-size:1.08em}
+figure{margin:8px 0 24px}
+figure svg{display:block;width:100%;max-width:760px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mut);margin-top:8px;max-width:68ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:18px;margin:10px 0 22px}
+.figs div{border-top:2px solid var(--ink);padding-top:8px}
+.figs b{display:block;font-size:clamp(28px,3.4vw,38px);font-weight:500;line-height:1.15;font-variant-numeric:tabular-nums}
+.figs span{display:block;font-size:15px;color:var(--mut)}
+.figs .key{border-top-color:var(--acc)}
+.figs .key b{color:var(--acc)}
+.bars{display:grid;gap:12px;margin:10px 0 22px;max-width:760px}
+.bar{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:4px 14px;align-items:center}
+.bar>span{font-size:15px}
+.bar>div{height:30px;background:var(--pan);border:1px solid var(--line);border-radius:3px;position:relative}
+.bar i{display:block;height:100%;background:var(--ink);border-radius:2px}
+.bar.key i{background:var(--acc)}
+.bar em{position:absolute;inset-block:0;left:8px;display:flex;align-items:center;font-style:normal;font-size:14px;font-weight:500;color:var(--bg);font-variant-numeric:tabular-nums}
+.bar.key em{color:#fff}
+@media(max-width:560px){.bar{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;font-size:15px;margin:6px 0 22px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 18px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mut)}
+.steps{list-style:none;padding:0;margin:10px 0 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px}
+.steps li{border-top:2px solid var(--ink);padding-top:8px;font-size:15px}
+.steps li.key{border-top-color:var(--acc)}
+.steps strong{display:block;font-size:17px;font-weight:600;margin-bottom:2px}
+.forces{padding-left:20px}
+.forces li{margin-bottom:10px}
+.chart{position:relative;max-width:900px;margin:8px 0 10px;background:var(--pan);border:1px solid var(--line);border-radius:6px;padding:6px 4px 2px}
+#chaos{display:block;min-height:240px;touch-action:pan-y}
+#chaos svg{display:block;max-width:none}
+#chaos text{font-size:12px;fill:var(--mut);font-variant-numeric:tabular-nums}
+#chaos text.lab{font-size:13px;fill:var(--ink)}
+#chaos .grid{stroke:var(--line);stroke-width:1}
+#chaos .base{stroke:var(--mut);stroke-width:1}
+#chaos .series{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+#chaos .fit{fill:none;stroke:var(--mut);stroke-width:1.5;stroke-dasharray:6 4}
+#chaos .mk{fill:var(--acc);stroke:var(--pan);stroke-width:2}
+#chaos .cross{stroke:var(--mut);stroke-width:1}
+.tip{position:absolute;top:0;left:0;pointer-events:none;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 9px;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 2px 8px rgb(0 0 0 / .12)}
+.tip[hidden]{display:none}
+details{margin:4px 0 22px;max-width:900px}
+summary{cursor:pointer;font-size:15px;color:var(--mut);padding:6px 0}
+.code{position:relative;max-width:900px}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;font-size:14px;background:var(--bg)}
+pre{overflow-x:auto;margin:0;padding:16px 18px;background:var(--pan);border:1px solid var(--line);border-radius:6px;font-size:14px;line-height:1.5}
+.scroll-x{overflow-x:auto}
+.cmd{display:inline-block;padding:2px 8px;background:var(--pan);border:1px solid var(--line);border-radius:4px}
+.foot{font-size:14px;color:var(--mut)}
+#probe{display:none}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>Double pendulum on a rail</h1>
+  <p class="lede">A second link hangs from the end of the first, and the pivot rides on a cart that slides without friction. The motion is chaotic, yet the recipe of the single pendulum still works: energies, Lagrange's equations, one linear solve per step and RK4. This page shows how <code>double_pendulum.py</code> simulates it.</p>
+  <div class="hero">
+   <div>
+    <canvas id="demo" tabindex="0" role="img" aria-label="Live simulation: a cart on a rail with spring bumpers at both ends, carrying a double pendulum. The lower link swings chaotically while the cart moves to keep the centre of mass in place."></canvas>
+    <p class="hint">Drag the cart along the rail, or press anywhere else to pull the nearer bob towards the pointer through a spring. Click the picture, then hold ← or → to push the cart. The crossed circle marks the centre of mass. Add twin starts a second pendulum 10<sup>−9</sup> rad away that feels the same pushes and pulls; its outline appears once the two part. This is a JavaScript copy of the Python physics.</p>
+   </div>
+   <div>
+    <div class="read">
+     <div class="key"><span>Momentum p (kg·m/s)</span><b id="rp">0.000</b></div>
+     <div><span>Energy E (J)</span><b id="re">0.00</b></div>
+     <div><span>Cart position x (m)</span><b id="rx">0.00</b></div>
+     <div><span>Mode periods (s)</span><b id="rt">0.00 / 0.00</b></div>
+     <div><span>Your pull or push (N)</span><b id="rf">0.0</b></div>
+     <div><span>Gap to the twin (rad)</span><b id="rg">off</b></div>
+    </div>
+    <div class="btns">
+     <button id="pause" class="main" type="button">Pause</button>
+     <button id="reset" type="button">Reset</button>
+     <button id="pl" type="button" aria-label="Push the cart left while held">Push ←</button>
+     <button id="pr" type="button" aria-label="Push the cart right while held">Push →</button>
+     <button id="twin" type="button" aria-pressed="false">Add twin</button>
+    </div>
+    <div class="sls">
+     <div class="sl"><label for="mc">Cart mass <output id="o-mc">1.0 kg</output></label><input id="mc" type="range" min="0.1" max="10" step="0.1" value="1"></div>
+     <div class="sl"><label for="ga">Joint damping <output id="o-ga">0.00 s⁻¹</output></label><input id="ga" type="range" min="0" max="1" step="0.01" value="0"></div>
+     <div class="sl"><label for="m1">Upper bob <output id="o-m1">0.5 kg</output></label><input id="m1" type="range" min="0.1" max="5" step="0.1" value="0.5"></div>
+     <div class="sl"><label for="m2">Lower bob <output id="o-m2">0.5 kg</output></label><input id="m2" type="range" min="0.1" max="5" step="0.1" value="0.5"></div>
+     <div class="sl"><label for="L1">Upper rod <output id="o-L1">1.00 m</output></label><input id="L1" type="range" min="0.25" max="2.5" step="0.05" value="1"></div>
+     <div class="sl"><label for="L2">Lower rod <output id="o-L2">1.00 m</output></label><input id="L2" type="range" min="0.25" max="2.5" step="0.05" value="1"></div>
+     <div class="sl"><label for="a1">Upper start angle <output id="o-a1">90°</output></label><input id="a1" type="range" min="-179" max="179" step="1" value="90"></div>
+     <div class="sl"><label for="a2">Lower start angle <output id="o-a2">90°</output></label><input id="a2" type="range" min="-179" max="179" step="1" value="90"></div>
+    </div>
+    <p class="small">The start angles apply on Reset. Each rod weighs 0.25 kg.</p>
+   </div>
+  </div>
+  <nav class="scroll" aria-label="Sections">
+   <a href="#setup">Setup</a><a href="#energy">Equations</a><a href="#solve">Solving</a><a href="#forces">Forces</a><a href="#conserved">Conservation</a><a href="#modes">Normal modes</a><a href="#chaos-sec">Chaos</a><a href="#timestep">Timestep</a><a href="#balance">Balancing</a><a href="#code">Code</a>
+  </nav>
+ </div>
+</header>
+
+<section class="band" id="setup">
+ <div class="wrap">
+  <h2>Three numbers describe the whole machine</h2>
+  <p>The cart's position <span class="tex">x</span> along the rail and the two link angles <span class="tex">\theta_1</span> and <span class="tex">\theta_2</span> fix where every part is. Both angles are measured from straight down and are positive when the link points to the right. <span class="tex">\theta_2</span> is the lower link's own angle from the vertical, not the bend at the middle joint. Each link is a uniform rod with a point bob at its end: rod mass <span class="tex">M_1</span>, length <span class="tex">L_1</span> and bob <span class="tex">m_1</span> above, and <span class="tex">M_2</span>, <span class="tex">L_2</span> and <span class="tex">m_2</span> below. The cart has mass <span class="tex">m_c</span>.</p>
+  <figure>
+   <svg viewBox="0 0 680 290" role="img" aria-label="Diagram: a cart on a horizontal rail between two spring bumpers. The upper link hangs from a pivot on the cart at angle theta 1 from the vertical, with the upper bob at its end. The lower link hangs from the upper bob at angle theta 2 from the vertical, with the lower bob at its end. A mouse spring pulls the lower bob with force F. x is measured from the middle of the rail to the pivot, and the centre of mass sits between the links.">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+    <rect x="16" y="48" width="12" height="44" fill="var(--cart)"/>
+    <rect x="652" y="48" width="12" height="44" fill="var(--cart)"/>
+    <line x1="28" y1="70" x2="652" y2="70" stroke="var(--rail)" stroke-width="8"/>
+    <polyline points="28,70 32,64 36,76 40,64 44,76 48,64 52,76 56,64 60,70" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <polyline points="652,70 648,64 644,76 640,64 636,76 632,64 628,76 624,64 620,70" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="44" y="112" font-size="13" text-anchor="middle" fill="currentColor">bumper</text>
+    <text x="636" y="112" font-size="13" text-anchor="middle" fill="currentColor">bumper</text>
+    <line x1="200" y1="82" x2="200" y2="92" stroke="currentColor"/>
+    <text x="200" y="108" font-size="13" text-anchor="middle" fill="currentColor">x = 0</text>
+    <line x1="200" y1="16" x2="200" y2="34" stroke="currentColor"/>
+    <line x1="300" y1="16" x2="300" y2="34" stroke="currentColor"/>
+    <line x1="202" y1="25" x2="297" y2="25" stroke="currentColor" marker-end="url(#ah)"/>
+    <text x="250" y="17" font-size="14" font-style="italic" text-anchor="middle" fill="currentColor">x</text>
+    <rect x="255" y="52" width="90" height="36" rx="3" fill="var(--cart)"/>
+    <text x="356" y="46" font-size="13" fill="currentColor">cart, mass <tspan font-style="italic">m</tspan><tspan font-size="10" dy="3">c</tspan></text>
+    <line x1="246" y1="59" x2="212" y2="59" stroke="currentColor" stroke-width="2" marker-end="url(#ah)"/>
+    <text x="226" y="51" font-size="14" font-style="italic" text-anchor="middle" fill="currentColor">F<tspan font-size="10" dy="3" font-style="normal">c</tspan></text>
+    <line x1="300" y1="70" x2="300" y2="124" stroke="currentColor" stroke-dasharray="4 4" opacity=".55"/>
+    <line x1="350.7" y1="178.8" x2="350.7" y2="228" stroke="currentColor" stroke-dasharray="4 4" opacity=".55"/>
+    <line x1="300" y1="70" x2="350.7" y2="178.8" stroke="var(--mut)" stroke-width="6" stroke-linecap="round"/>
+    <line x1="350.7" y1="178.8" x2="459.5" y2="229.5" stroke="var(--mut)" stroke-width="6" stroke-linecap="round"/>
+    <path d="M300 114A44 44 0 0 0 318.6 109.9" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="314" y="134" font-size="15" font-style="italic" text-anchor="middle" fill="currentColor">θ<tspan font-size="10" dy="3" font-style="normal">1</tspan></text>
+    <path d="M350.7 214.8A36 36 0 0 0 383.3 194" fill="none" stroke="currentColor" stroke-width="1.5"/>
+    <text x="382" y="232" font-size="15" font-style="italic" text-anchor="middle" fill="currentColor">θ<tspan font-size="10" dy="3" font-style="normal">2</tspan></text>
+    <text x="316" y="157" font-size="13" text-anchor="end" fill="currentColor">rod <tspan font-style="italic">M</tspan><tspan font-size="10" dy="3">1</tspan><tspan dy="-3">, </tspan><tspan font-style="italic">L</tspan><tspan font-size="10" dy="3">1</tspan></text>
+    <text x="334" y="190" font-size="13" text-anchor="end" fill="currentColor">bob <tspan font-style="italic">m</tspan><tspan font-size="10" dy="3">1</tspan></text>
+    <text x="414" y="194" font-size="13" fill="currentColor">rod <tspan font-style="italic">M</tspan><tspan font-size="10" dy="3">2</tspan><tspan dy="-3">, </tspan><tspan font-style="italic">L</tspan><tspan font-size="10" dy="3">2</tspan></text>
+    <line x1="355.1" y1="76" x2="355.1" y2="134" stroke="currentColor" stroke-dasharray="2 3"/>
+    <circle cx="355.1" cy="142.5" r="7" fill="var(--pan)" stroke="currentColor" stroke-width="2"/>
+    <line x1="345.5" y1="142.5" x2="364.7" y2="142.5" stroke="currentColor"/>
+    <line x1="355.1" y1="132.9" x2="355.1" y2="152.1" stroke="currentColor"/>
+    <text x="370" y="147" font-size="13" fill="currentColor">centre of mass</text>
+    <circle cx="350.7" cy="178.8" r="10" fill="var(--cart)"/>
+    <line x1="459.5" y1="229.5" x2="580" y2="170" stroke="currentColor" stroke-dasharray="4 3"/>
+    <circle cx="580" cy="170" r="5" fill="none" stroke="currentColor" stroke-width="2"/>
+    <text x="592" y="166" font-size="13" fill="currentColor">mouse</text>
+    <line x1="474" y1="222.3" x2="512" y2="203.6" stroke="currentColor" stroke-width="2" marker-end="url(#ah)"/>
+    <text x="512" y="226" font-size="14" font-style="italic" fill="currentColor">F</text>
+    <circle cx="459.5" cy="229.5" r="14" fill="var(--acc)"/>
+    <text x="459.5" y="264" font-size="13" text-anchor="middle" fill="currentColor">bob <tspan font-style="italic">m</tspan><tspan font-size="10" dy="3">2</tspan></text>
+    <line x1="640" y1="226" x2="640" y2="270" stroke="currentColor" stroke-width="2" marker-end="url(#ah)"/>
+    <text x="650" y="252" font-size="14" font-style="italic" fill="currentColor">g</text>
+   </svg>
+   <figcaption>Drawn at <i>θ</i><sub>1</sub> = 25° and <i>θ</i><sub>2</sub> = 65°. Each rod has a mass <i>M</i> and a length <i>L</i>, and each bob a mass <i>m</i>. <i>x</i> is measured from the middle of the rail, and each angle from a vertical through its own joint. <i>F</i><sub>c</sub> stands for any outside push on the cart, and <i>F</i> for the mouse spring pulling a bob.</figcaption>
+  </figure>
+  <p>Six combinations of the masses appear everywhere. <span class="tex">M_t</span> is the total mass, all of which moves sideways with the cart. <span class="tex">S_1</span> and <span class="tex">S_2</span> sum each mass times its distance below the pivot or the middle joint. The upper link carries the whole lower link at its end, so <span class="tex">m_2</span> and <span class="tex">M_2</span> count fully in <span class="tex">S_1</span> and <span class="tex">I_1</span>. <span class="tex">I_1</span> and <span class="tex">I_2</span> are moments of inertia, and <span class="tex">C</span> couples the two swings:</p>
+  <div class="eq tex">\begin{aligned} M_t &amp;= m_c + m_1 + M_1 + m_2 + M_2, &amp; C &amp;= \left(m_2 + \tfrac{M_2}{2}\right)L_1 L_2 \\ S_1 &amp;= \left(m_1 + \tfrac{M_1}{2} + m_2 + M_2\right)L_1, &amp; S_2 &amp;= \left(m_2 + \tfrac{M_2}{2}\right)L_2 \\ I_1 &amp;= \left(m_1 + \tfrac{M_1}{3} + m_2 + M_2\right)L_1^2, &amp; I_2 &amp;= \left(m_2 + \tfrac{M_2}{3}\right)L_2^2 \end{aligned}</div>
+  <p>With the defaults (cart 1 kg; each link a 0.25 kg rod 1 m long with a 0.5 kg bob) these are <span class="tex">M_t = 2.5\ \text{kg}</span>, <span class="tex">S_1 = 1.375</span> and <span class="tex">S_2 = 0.625\ \text{kg}{\cdot}\text{m}</span>, <span class="tex">I_1 = 1.333</span> and <span class="tex">I_2 = 0.583\ \text{kg}{\cdot}\text{m}^2</span>, and <span class="tex">C = 0.625\ \text{kg}{\cdot}\text{m}^2</span>. The pendulum weighs 1.5 kg, like the single one on the rail.</p>
+ </div>
+</section>
+
+<section class="band" id="energy">
+ <div class="wrap">
+  <h2>The energies give the equations of motion</h2>
+  <p>A piece of the upper rod at distance <span class="tex">s</span> from the pivot sits at <span class="tex">(x + s\sin\theta_1,\ -s\cos\theta_1)</span>. A piece of the lower rod at distance <span class="tex">s</span> from the middle joint sits at <span class="tex">(x + L_1\sin\theta_1 + s\sin\theta_2,\ -L_1\cos\theta_1 - s\cos\theta_2)</span>. Differentiating gives their velocities, and adding up <span class="tex">\tfrac12 v^2\,dm</span> over the cart, both rods and both bobs gives the kinetic energy:</p>
+  <div class="eq tex">T = \tfrac12 M_t\,\dot x^2 + \dot x\left(S_1\cos\theta_1\,\dot\theta_1 + S_2\cos\theta_2\,\dot\theta_2\right) + \tfrac12 I_1\,\dot\theta_1^2 + \tfrac12 I_2\,\dot\theta_2^2 + C\cos(\theta_1 - \theta_2)\,\dot\theta_1\dot\theta_2</div>
+  <p>Gravity gives the potential energy, which is zero when both links hang straight down:</p>
+  <div class="eq tex">V = g\left[S_1(1 - \cos\theta_1) + S_2(1 - \cos\theta_2)\right]</div>
+  <p>The terms with <span class="tex">\dot x\,\dot\theta</span> make the cart move when the links swing, and the last term of <span class="tex">T</span> lets each link drive the other. Lagrange's equation for each coordinate <span class="tex">q = x, \theta_1, \theta_2</span> turns <span class="tex">T</span> and <span class="tex">V</span> into an equation of motion. <span class="tex">Q_q</span> is the generalized force, the work done by outside forces per unit change of <span class="tex">q</span>:</p>
+  <div class="eq tex">\frac{d}{dt}\frac{\partial T}{\partial \dot q} - \frac{\partial T}{\partial q} = -\frac{\partial V}{\partial q} + Q_q</div>
+  <p>Working out the derivatives, with <span class="tex">c_1 = \cos\theta_1</span>, <span class="tex">s_1 = \sin\theta_1</span>, <span class="tex">c_{12} = \cos(\theta_1 - \theta_2)</span>, <span class="tex">s_{12} = \sin(\theta_1 - \theta_2)</span> and so on, gives:</p>
+  <div class="eq tex">\begin{aligned} M_t\,\ddot x + S_1 c_1\,\ddot\theta_1 + S_2 c_2\,\ddot\theta_2 &amp;= S_1 s_1\,\dot\theta_1^2 + S_2 s_2\,\dot\theta_2^2 + Q_x \\ S_1 c_1\,\ddot x + I_1\,\ddot\theta_1 + C c_{12}\,\ddot\theta_2 &amp;= -C s_{12}\,\dot\theta_2^2 - S_1 g\, s_1 + Q_1 \\ S_2 c_2\,\ddot x + C c_{12}\,\ddot\theta_1 + I_2\,\ddot\theta_2 &amp;= \phantom{-}C s_{12}\,\dot\theta_1^2 - S_2 g\, s_2 + Q_2 \end{aligned}</div>
+  <p>With the lower link taken away (<span class="tex">m_2 = M_2 = 0</span>), the first two lines are the equations of <code>rail_pendulum.py</code>. With the cart held still, the last two are the textbook double pendulum.</p>
+ </div>
+</section>
+
+<section class="band" id="solve">
+ <div class="wrap">
+  <h2>Each step solves a 3×3 linear system</h2>
+  <p>All three equations are linear in the three accelerations, so together they form one matrix equation. Its matrix is the one in the kinetic energy, <span class="tex">T = \tfrac12\,\dot q^{\mathsf T} \mathsf M\,\dot q</span>:</p>
+  <div class="eq tex">\underbrace{\begin{pmatrix} M_t &amp; S_1 c_1 &amp; S_2 c_2 \\ S_1 c_1 &amp; I_1 &amp; C c_{12} \\ S_2 c_2 &amp; C c_{12} &amp; I_2 \end{pmatrix}}_{\mathsf M} \begin{pmatrix} \ddot x \\ \ddot\theta_1 \\ \ddot\theta_2 \end{pmatrix} = \begin{pmatrix} r_0 \\ r_1 \\ r_2 \end{pmatrix} = \begin{pmatrix} S_1 s_1\,\dot\theta_1^2 + S_2 s_2\,\dot\theta_2^2 + Q_x \\ -C s_{12}\,\dot\theta_2^2 - S_1 g\, s_1 + Q_1 \\ C s_{12}\,\dot\theta_1^2 - S_2 g\, s_2 + Q_2 \end{pmatrix}</div>
+  <p>The code solves it with Cramer's rule, the 3×3 version of the single pendulum's 2×2 solve. The answer is the adjugate (the matrix of cofactors) times the right-hand side, divided by the determinant. <span class="tex">\mathsf M</span> is symmetric, so its adjugate is too, and six cofactors are enough:</p>
+  <div class="eq tex">\begin{pmatrix} \ddot x \\ \ddot\theta_1 \\ \ddot\theta_2 \end{pmatrix} = \frac1D \begin{pmatrix} A_{00} &amp; A_{01} &amp; A_{02} \\ A_{01} &amp; A_{11} &amp; A_{12} \\ A_{02} &amp; A_{12} &amp; A_{22} \end{pmatrix} \begin{pmatrix} r_0 \\ r_1 \\ r_2 \end{pmatrix}, \qquad D = M_t A_{00} + S_1 c_1 A_{01} + S_2 c_2 A_{02}</div>
+  <div class="eq tex">\begin{aligned} A_{00} &amp;= I_1 I_2 - C^2 c_{12}^2, &amp; A_{01} &amp;= S_2 c_2\,C c_{12} - S_1 c_1 I_2, &amp; A_{02} &amp;= S_1 c_1\,C c_{12} - S_2 c_2 I_1, \\ A_{11} &amp;= M_t I_2 - S_2^2 c_2^2, &amp; A_{12} &amp;= S_1 c_1 S_2 c_2 - M_t C c_{12}, &amp; A_{22} &amp;= M_t I_1 - S_1^2 c_1^2 \end{aligned}</div>
+  <p>The determinant <span class="tex">D</span> never reaches zero. It is linear in the corner entry <span class="tex">M_t</span>, so it splits into <span class="tex">m_c A_{00}</span> plus the determinant for the pendulum alone. That second part belongs to a kinetic energy, which is never negative, so it is never negative either. And <span class="tex">A_{00} \ge I_1 I_2 - C^2</span>:</p>
+  <div class="eq tex">D \ \ge\ m_c\left(I_1 I_2 - C^2\right) \ =\ m_c L_1^2 L_2^2\left[\left(m_1 + \tfrac{M_1}{3}\right)\left(m_2 + \tfrac{M_2}{3}\right) + \tfrac{m_2 M_2}{3} + \tfrac{M_2^2}{12}\right]</div>
+  <p>With the defaults that is 0.387 kg³·m⁴. The bound stays positive as long as the cart and both bobs have mass, which is why their sliders stop at 0.1 kg.</p>
+ </div>
+</section>
+
+<section class="band" id="forces">
+ <div class="wrap">
+  <h2>Every push enters as a generalized force</h2>
+  <p>A force from outside the system goes into <span class="tex">Q_x</span>, <span class="tex">Q_1</span> and <span class="tex">Q_2</span> as the work it does per unit of each coordinate. The solver above handles all of them the same way:</p>
+  <ul class="forces">
+   <li><strong>On the cart.</strong> The bumpers, the mouse dragging the cart and the arrow keys act as in <code>rail_pendulum.py</code>: a 4000 N/m spring past <span class="tex">x = \pm 2.5\ \text{m}</span>, a spring with damping towards the mouse, and <span class="tex">\pm 4\ \text{m/s}^2 \times M_t</span> while a key is held. A force on the cart moves only <span class="tex">x</span>, so it adds to <span class="tex">Q_x</span> alone.</li>
+   <li><strong>On a bob.</strong> A force <span class="tex">\mathbf F = (F_x, F_y)</span> on a bob at <span class="tex">\mathbf r</span> does work <span class="tex">\mathbf F\cdot d\mathbf r</span>, so <span class="tex">Q = J^{\mathsf T}\mathbf F</span>, where <span class="tex">J = \partial\mathbf r / \partial(x, \theta_1, \theta_2)</span> is the bob's Jacobian. The upper bob sits at <span class="tex">\mathbf r_1 = (x + L_1 s_1,\ -L_1 c_1)</span>, and the lower bob adds <span class="tex">(L_2 s_2,\ -L_2 c_2)</span> to that:
+    <div class="eq tex">Q = J^{\mathsf T}\mathbf F = \begin{pmatrix} F_x \\ L_1\,(c_1 F_x + s_1 F_y) \\ 0 \end{pmatrix}\ \text{on the upper bob}, \qquad \begin{pmatrix} F_x \\ L_1\,(c_1 F_x + s_1 F_y) \\ L_2\,(c_2 F_x + s_2 F_y) \end{pmatrix}\ \text{on the lower bob}</div></li>
+   <li><strong>The mouse spring.</strong> Pressing away from the cart grabs the nearer bob, and a spring with damping pulls it towards the pointer while the simulation runs on: <span class="tex">\mathbf F = k\,(\mathbf r_\text{mouse} - \mathbf r) - c\,\mathbf v</span>. Let go and the bob swings on with the speed it has.
+    <div class="eq tex">k = \min\left(M_t\,\omega^2,\ m\,\Omega^2\right),\qquad c = \min\left(2M_t\,\omega,\ 2m\,\Omega\right),\qquad \omega = 12\ \text{s}^{-1},\ \ \Omega = 60\ \text{s}^{-1}</div>
+    Scaling by <span class="tex">M_t</span> makes it feel the same at any mass, as the cart spring does. The cap at the bob's own mass <span class="tex">m</span> keeps it within what 1 ms steps can follow. Without it, a 0.1 kg bob on a heavy pendulum could get a damping rate <span class="tex">c/m</span> of 7200 s⁻¹, and RK4 at 1 ms goes unstable above about 2800 s⁻¹. With the defaults <span class="tex">k = 360\ \text{N/m}</span> and <span class="tex">c = 60\ \text{N}{\cdot}\text{s/m}</span>.</li>
+   <li><strong>Joint damping.</strong> A torque <span class="tex">-\gamma I_1\dot\theta_1</span> at the pivot and <span class="tex">-\gamma I_2(\dot\theta_2 - \dot\theta_1)</span> at the middle joint, with its opposite on the upper link. These torques act between parts of the system, so they drain energy but cannot change the momentum.</li>
+  </ul>
+  <h3>The energy balance closes</h3>
+  <p>A check on the bob's <span class="tex">Q = J^{\mathsf T}\mathbf F</span>: starting from hanging, the mouse spring pulls the lower bob towards a point 0.6 m right of it and 0.4 m higher for 2 s, at up to 260 N. The energy rises by 2.48504 J at every step size tried. The work the spring did, <span class="tex">\mathbf F\cdot\mathbf v</span> added up over the steps, comes to 2.47836 J at 1 ms, 2.48337 J at 0.5 ms and 2.48462 J at 0.25 ms. Each halving brings it four times closer, so the gap is in adding up the work, not in the motion.</p>
+  <h3>A motor can drive the cart instead</h3>
+  <p>The programmed controls of <code>double_controls.py</code> set the cart's acceleration <span class="tex">\ddot x = a</span> directly. Then the first equation only says what force the motor needs, and the last two become a 2×2 system for <span class="tex">\ddot\theta_1</span> and <span class="tex">\ddot\theta_2</span>, a double pendulum with an accelerated pivot. Its determinant <span class="tex">I_1 I_2 - C^2 c_{12}^2</span> is never below <span class="tex">L_1^2 L_2^2(m_1 + M_1/3)(m_2 + M_2/3)</span>. A pull or a push on top of the motor adds <span class="tex">\mathsf M^{-1} Q</span> to all three accelerations, since the equations are linear.</p>
+ </div>
+</section>
+
+<section class="band" id="conserved">
+ <div class="wrap">
+  <h2>The centre of mass still cannot move sideways</h2>
+  <p>The first Lagrange equation says that the total horizontal momentum changes only when an outside force acts:</p>
+  <div class="eq tex">p = \frac{\partial T}{\partial\dot x} = M_t\,\dot x + S_1\cos\theta_1\,\dot\theta_1 + S_2\cos\theta_2\,\dot\theta_2, \qquad \frac{dp}{dt} = Q_x</div>
+  <p>With no push, the centre of mass at <span class="tex">x_{cm} = x + (S_1\sin\theta_1 + S_2\sin\theta_2)/M_t</span> stays where it is. Reset puts it in the middle of the rail. Released with both links level, the pendulum starts with the cart at −0.80 m, and over 60 s the cart stays between −0.80 m and +0.80 m while the lower link goes over the top 17 times.</p>
+  <div class="figs">
+   <div class="key"><b>2.5 × 10<sup>−8</sup></b><span>change in momentum, kg·m/s</span></div>
+   <div><b>7.2 × 10<sup>−7</sup> m</b><span>drift of the centre of mass</span></div>
+   <div><b>2.1 × 10<sup>−9</sup></b><span>change in energy, as a fraction of its 19.62 J</span></div>
+  </div>
+  <p>Those are the changes over 60 s, far more than the single pendulum's 10<sup>−13</sup>. RK4 does not keep the momentum exactly, because <span class="tex">p</span> contains <span class="tex">\cos\theta\,\dot\theta</span>, and the tumbling lower link is much harder to follow than a swing. Halving the step to 0.5 ms cuts the momentum change 13-fold and the drift 16-fold, as expected from a fourth-order method: this is the integrator's error, not a leak in the equations.</p>
+  <p>With joint damping <span class="tex">\gamma = 0.1\ \text{s}^{-1}</span>, 15.9% of the energy is left after 20 s, the energy never rises, and the momentum changes by only 1.1 × 10<sup>−9</sup> kg·m/s.</p>
+ </div>
+</section>
+
+<section class="band" id="modes">
+ <div class="wrap">
+  <h2>Small swings split into two normal modes</h2>
+  <p>For small angles, <span class="tex">\sin\theta \approx \theta</span> and <span class="tex">\cos\theta \approx 1</span>, and the products of speeds drop out. The first equation gives <span class="tex">\ddot x = -(S_1\ddot\theta_1 + S_2\ddot\theta_2)/M_t</span>, and putting that into the other two leaves a pair of coupled oscillators:</p>
+  <div class="eq tex">A\,\ddot{\boldsymbol\theta} = -G\,\boldsymbol\theta, \qquad A = \begin{pmatrix} I_1 - S_1^2/M_t &amp; C - S_1 S_2/M_t \\ C - S_1 S_2/M_t &amp; I_2 - S_2^2/M_t \end{pmatrix}, \qquad G = \begin{pmatrix} S_1 g &amp; 0 \\ 0 &amp; S_2 g \end{pmatrix}</div>
+  <p>A swing <span class="tex">\boldsymbol\theta = \mathbf u\cos\omega t</span> solves it when <span class="tex">\det(G - \omega^2 A) = 0</span>, a quadratic in <span class="tex">\omega^2</span>. Its two roots are the normal modes. In the slow one both links swing the same way, and in the fast one they swing against each other. With the cart held still (a fixed pivot, or a motor), <span class="tex">A</span> loses the <span class="tex">S/M_t</span> terms.</p>
+  <figure>
+   <svg viewBox="0 0 680 236" role="img" aria-label="Diagram of the two normal modes on the free cart. Left, the slow mode: both links lean right, the lower one more than twice as far, and the cart moves left. Right, the fast mode: the upper link leans right and the lower link leans left by almost the same angle.">
+    <line x1="40" y1="40" x2="300" y2="40" stroke="var(--rail)" stroke-width="6"/>
+    <line x1="380" y1="40" x2="640" y2="40" stroke="var(--rail)" stroke-width="6"/>
+    <line x1="170" y1="40" x2="170" y2="206" stroke="currentColor" stroke-dasharray="4 4" opacity=".45"/>
+    <line x1="510" y1="40" x2="510" y2="206" stroke="currentColor" stroke-dasharray="4 4" opacity=".45"/>
+    <rect x="123.8" y="28" width="60" height="24" rx="3" fill="var(--cart)"/>
+    <line x1="153.8" y1="40" x2="168.5" y2="118.6" stroke="var(--mut)" stroke-width="5" stroke-linecap="round"/>
+    <line x1="168.5" y1="118.6" x2="201" y2="191.7" stroke="var(--mut)" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="168.5" cy="118.6" r="8" fill="var(--cart)"/>
+    <circle cx="201" cy="191.7" r="11" fill="var(--acc)"/>
+    <rect x="471.6" y="28" width="60" height="24" rx="3" fill="var(--cart)"/>
+    <line x1="501.6" y1="40" x2="529" y2="115.2" stroke="var(--mut)" stroke-width="5" stroke-linecap="round"/>
+    <line x1="529" y1="115.2" x2="502.3" y2="190.6" stroke="var(--mut)" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="529" cy="115.2" r="8" fill="var(--cart)"/>
+    <circle cx="502.3" cy="190.6" r="11" fill="var(--acc)"/>
+    <text x="170" y="228" font-size="14" text-anchor="middle" fill="currentColor">slow: the same way, 1.884 s</text>
+    <text x="510" y="228" font-size="14" text-anchor="middle" fill="currentColor">fast: against each other, 0.942 s</text>
+   </svg>
+   <figcaption>The two modes on the free cart with the defaults, the swing exaggerated. In the slow mode the angles keep the ratio 0.442 : 1, in the fast one 1 : −0.973. The cart moves to keep the centre of mass on the dashed line.</figcaption>
+  </figure>
+  <div class="bars" role="img" aria-label="Normal-mode periods: fixed pivot slow 2.558 s, on the cart slow 1.884 s, fixed pivot fast 1.056 s, on the cart fast 0.942 s.">
+   <div class="bar"><span>Fixed pivot, slow mode</span><div><i style="width:100%"></i><em>2.558 s</em></div></div>
+   <div class="bar key"><span>On the cart, slow mode</span><div><i style="width:73.7%"></i><em>1.884 s</em></div></div>
+   <div class="bar"><span>Fixed pivot, fast mode</span><div><i style="width:41.3%"></i><em>1.056 s</em></div></div>
+   <div class="bar key"><span>On the cart, fast mode</span><div><i style="width:36.8%"></i><em>0.942 s</em></div></div>
+  </div>
+  <p>As for one link, a free cart makes both modes faster. The simulation matches the formula when started in each mode's shape, 0.05° from hanging, timed over six periods:</p>
+  <div class="scroll-x">
+  <table>
+   <thead><tr><th>Mode</th><th>Shape θ<sub>1</sub> : θ<sub>2</sub></th><th>Formula</th><th>Simulated</th></tr></thead>
+   <tbody>
+    <tr><td>On the cart, slow</td><td>0.442 : 1</td><td>1.884320 s</td><td>1.884320 s</td></tr>
+    <tr><td>On the cart, fast</td><td>1 : −0.973</td><td>0.942480 s</td><td>0.942481 s</td></tr>
+    <tr><td>Fixed pivot, slow</td><td>0.693 : 1</td><td>2.557999 s</td><td>2.557999 s</td></tr>
+    <tr><td>Fixed pivot, fast</td><td>0.656 : −1</td><td>1.055942 s</td><td>1.055943 s</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <p>A cart driven by a motor moves as told, whatever the links do, so it acts as a fixed pivot. The <code>shake</code> and <code>shake_fast</code> ideas of <code>double_controls.py</code> rock it gently at the fixed-pivot periods. At the slow one, the links swing up to 55° and 61°, on the same side 100% of the time. At the fast one they stay on opposite sides 97% of the time.</p>
+ </div>
+</section>
+
+<section class="band" id="chaos-sec">
+ <div class="wrap">
+  <h2>Two runs a billionth of a radian apart part within seconds</h2>
+  <p>Release the pendulum twice from both links level, the second time with the lower link turned by 10<sup>−9</sup> rad. The gap between the two runs, the larger of the two angle differences, then grows like <span class="tex">e^{\lambda t}</span> with <span class="tex">\lambda \approx 1.08\ \text{s}^{-1}</span>, doubling every 0.64 s:</p>
+  <figure>
+   <div class="chart">
+    <div id="chaos" tabindex="0" role="img" aria-label="Line chart on a log scale: the gap between two runs started 1e-9 rad apart, over 25 seconds. It first shrinks to about 2e-10 rad, then from about 2.5 s grows steadily, by a factor of 1000 about every 6.4 s, passing a thousandth of a radian at 12.1 s and a whole radian at 16.5 s. After that it stays between about 0.08 and 3 rad. Use the left and right arrow keys to read values."></div>
+    <div class="tip" id="chaos-tip" hidden aria-live="polite"></div>
+   </div>
+   <figcaption>The gap every 50 ms, on a log scale. It first shrinks, to 1.6 × 10<sup>−10</sup> rad at 0.9 s, before the growth takes over. The dashed line is a straight-line fit to its log while the gap is between 10<sup>−8</sup> and 10<sup>−2</sup> rad, from 2.65 s to 14.7 s.</figcaption>
+  </figure>
+  <details>
+   <summary>Show the gap as a table</summary>
+   <div class="scroll-x">
+   <table>
+    <thead><tr><th>Time</th><th>Gap (rad)</th><th>Time</th><th>Gap (rad)</th></tr></thead>
+    <tbody>
+     <tr><td>0 s</td><td>1.0 × 10<sup>−9</sup></td><td>13 s</td><td>2.5 × 10<sup>−3</sup></td></tr>
+     <tr><td>1 s</td><td>2.1 × 10<sup>−10</sup></td><td>14 s</td><td>7.6 × 10<sup>−3</sup></td></tr>
+     <tr><td>2 s</td><td>1.6 × 10<sup>−9</sup></td><td>15 s</td><td>0.04</td></tr>
+     <tr><td>3 s</td><td>2.4 × 10<sup>−8</sup></td><td>16 s</td><td>0.21</td></tr>
+     <tr><td>4 s</td><td>6.8 × 10<sup>−7</sup></td><td>17 s</td><td>0.61</td></tr>
+     <tr><td>5 s</td><td>5.6 × 10<sup>−7</sup></td><td>18 s</td><td>2.02</td></tr>
+     <tr><td>6 s</td><td>4.8 × 10<sup>−7</sup></td><td>19 s</td><td>0.83</td></tr>
+     <tr><td>7 s</td><td>1.2 × 10<sup>−6</sup></td><td>20 s</td><td>1.57</td></tr>
+     <tr><td>8 s</td><td>1.9 × 10<sup>−6</sup></td><td>21 s</td><td>0.27</td></tr>
+     <tr><td>9 s</td><td>3.7 × 10<sup>−5</sup></td><td>22 s</td><td>1.99</td></tr>
+     <tr><td>10 s</td><td>1.0 × 10<sup>−4</sup></td><td>23 s</td><td>0.44</td></tr>
+     <tr><td>11 s</td><td>5.9 × 10<sup>−4</sup></td><td>24 s</td><td>1.77</td></tr>
+     <tr><td>12 s</td><td>5.4 × 10<sup>−4</sup></td><td>25 s</td><td>1.81</td></tr>
+    </tbody>
+   </table>
+   </div>
+  </details>
+  <p>The gap passes 10<sup>−6</sup> rad after 5.4 s, 10<sup>−3</sup> after 12.1 s and a whole radian after 16.5 s. From then on the two runs have nothing to do with each other. Starting them a thousand times closer, 10<sup>−12</sup> rad apart, only delays that to 23.2 s. Each extra factor of 1000 in precision buys about seven seconds of prediction. The demo's Add twin button does the same experiment live.</p>
+  <h3>Why a replay is still exact</h3>
+  <p>Chaos does not make the simulation random. The same numbers fed through the same arithmetic give the same result to the last bit. A replay file holds the settings, the start state and everything you did, each with the timestep it began. A replay feeds the same inputs into the same equations at the same timesteps, so it reproduces the run bit for bit, flips and all. JSON writes each number so that reading it back gives exactly the same bits. The replay checks this: it must end at exactly the state the live run ended at, all six numbers equal. Another kind of computer might round <code>sin</code> and <code>cos</code> differently in the last bit, and then the replay would say so.</p>
+ </div>
+</section>
+
+<section class="band" id="timestep">
+ <div class="wrap">
+  <h2>RK4 with 1 ms steps, cut finer at the bumpers</h2>
+  <p>The state is six numbers: <span class="tex">x</span>, <span class="tex">\dot x</span>, <span class="tex">\theta_1</span>, <span class="tex">\dot\theta_1</span>, <span class="tex">\theta_2</span> and <span class="tex">\dot\theta_2</span>. Each step works out the accelerations four times, at the start, twice at the midpoint and at the end, and combines them with weights 1, 2, 2, 1. That is the classic fourth-order Runge–Kutta method, here with <span class="tex">\Delta t = 1\ \text{ms}</span>, so a second of motion takes 4000 solves of the 3×3 system. In Python 3.13, 60 s of motion takes 0.59 s to compute, so the app keeps up with the real clock easily.</p>
+  <p>Released with both links level, measured against a run with 0.125 ms steps:</p>
+  <div class="scroll-x">
+  <table>
+   <thead><tr><th>Step</th><th>Energy error after 10 s</th><th>Angle error after 2 s</th><th>Angle error shrinks by</th></tr></thead>
+   <tbody>
+    <tr><td>8 ms</td><td>6.1 × 10<sup>−6</sup></td><td>3.3 × 10<sup>−6</sup> rad</td><td></td></tr>
+    <tr><td>4 ms</td><td>2.2 × 10<sup>−7</sup></td><td>2.4 × 10<sup>−7</sup> rad</td><td>13.7×</td></tr>
+    <tr><td>2 ms</td><td>8.0 × 10<sup>−9</sup></td><td>1.6 × 10<sup>−8</sup> rad</td><td>14.9×</td></tr>
+    <tr><td><b>1 ms</b></td><td><b>3.1 × 10<sup>−10</sup></b></td><td><b>1.0 × 10<sup>−9</sup> rad</b></td><td>15.5×</td></tr>
+    <tr><td>0.5 ms</td><td>1.4 × 10<sup>−11</sup></td><td>6.6 × 10<sup>−11</sup> rad</td><td>15.8×</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <p>Each halving of the step cuts the angle error by a factor approaching 16 = 2<sup>4</sup>, the mark of a fourth-order method. At 1 ms the angle is good to 10<sup>−9</sup> rad after 2 s. Chaos then multiplies that error just as it multiplies the twins' gap. So no step size follows the exact motion for long, but every one keeps the energy and the momentum.</p>
+  <p>RK4 assumes the forces change smoothly, but a bumper switches on abruptly. As in <code>rail_pendulum.py</code>, at or near a bumper each step is split into 10 steps of 0.1 ms. With everything sliding at 2 m/s, the cart hits a bumper 26 times in 60 s, and the energy changes by 2.3 × 10<sup>−6</sup> of itself.</p>
+ </div>
+</section>
+
+<section class="band" id="balance">
+ <div class="wrap">
+  <h2>A motor can balance both links upright</h2>
+  <p>The <code>balance</code> idea of <code>double_controls.py</code> holds both links straight up with the cart in the middle of the rail, the double inverted pendulum on a cart. Near the top the motion is almost linear. With leans <span class="tex">\varphi_1 = \theta_1 - \pi</span> and <span class="tex">\varphi_2 = \theta_2 - \pi</span> from upright, and the motor's acceleration <span class="tex">a</span>, the last two equations become</p>
+  <div class="eq tex">K\ddot{\boldsymbol\varphi} = G\boldsymbol\varphi - D\dot{\boldsymbol\varphi} + \begin{pmatrix} S_1 \\ S_2 \end{pmatrix} a, \qquad K = \begin{pmatrix} I_1 &amp; C \\ C &amp; I_2 \end{pmatrix}, \qquad D = \gamma\begin{pmatrix} I_1 + I_2 &amp; -I_2 \\ -I_2 &amp; I_2 \end{pmatrix}</div>
+  <p>Gravity now pushes both links further over, and the cart's acceleration pushes them back. With the state <span class="tex">z = (x, \dot x, \varphi_1, \varphi_2, \dot\varphi_1, \dot\varphi_2)</span> this is <span class="tex">\dot z = A z + B a</span>. The controller feeds the state back, <span class="tex">a = -k\cdot z</span>, and the six gains <span class="tex">k</span> put the eigenvalues ("poles") of <span class="tex">A - Bk</span> where they are wanted. Ackermann's formula gives them in a few lines of plain Python:</p>
+  <div class="eq tex">k = (0, \dots, 0, 1)\,\mathcal C^{-1} p(A), \qquad \mathcal C = \left(B,\ AB,\ \dots,\ A^5 B\right), \qquad p(\lambda) = \prod_{i=1}^{6} (\lambda - \lambda_i)</div>
+  <ol class="steps">
+   <li><strong>Find the falls</strong>Left alone, the links fall away from the top along two modes, growing like <span class="tex">e^{rt}</span> with <span class="tex">r = 2.456</span> and <span class="tex">5.950\ \text{s}^{-1}</span>. Without damping these are <span class="tex">2\pi/T</span> of the fixed-pivot normal modes: at the top gravity pushes instead of pulling, so each swing at the bottom becomes a fall.</li>
+   <li class="key"><strong>Mirror them</strong>Each falling pole <span class="tex">+r</span> goes to <span class="tex">-r</span>, so a lean dies away as fast as it would have grown. Of all the ways to catch the fall, this one asks the least of the motor.</li>
+   <li><strong>Add the cart</strong>Two more poles at <span class="tex">-1</span> and <span class="tex">-1.5\ \text{s}^{-1}</span> bring the cart back to the middle.</li>
+   <li><strong>Clamp and let go</strong>The motor may give at most 30 m/s², about 3 g, and switches off if either link leans more than 30°.</li>
+  </ol>
+  <p>With the defaults the gains are <span class="tex">k = (1.50,\ 4.23,\ 160.0,\ -198.0,\ 11.45,\ -43.40)</span> in m/s² per m, m/s, rad, rad, rad/s and rad/s. They are worked out again whenever a slider changes the masses, lengths, gravity or damping. Released with the links in a 5° zigzag (175° and −175°), both are within 0.61° of upright after 5 s and within 0.0072° after 10 s. The cart stays between −1.17 m and +0.31 m, and the motor hits its 30 m/s² limit only for the first 4 ms. Run it live with <span class="cmd"><code>python3 double_controls.py balance --live</code></span> and poke a bob or push the cart: it recovers.</p>
+  <h3>How far over it can catch them</h3>
+  <p>Started at rest, leaning further each time, with the default settings and no joint damping. The bars are measured against the 30° within which the controller tries:</p>
+  <div class="bars" role="img" aria-label="Largest lean the balance controller catches from rest: both links the same way 21.6 degrees, upper link only 18.5 degrees, lower link only 16.7 degrees, zigzag 9.5 degrees, all out of the 30 degree catch zone.">
+   <div class="bar"><span>Both links the same way</span><div><i style="width:71.9%"></i><em>21.6°</em></div></div>
+   <div class="bar"><span>Upper link only</span><div><i style="width:61.8%"></i><em>18.5°</em></div></div>
+   <div class="bar"><span>Lower link only</span><div><i style="width:55.5%"></i><em>16.7°</em></div></div>
+   <div class="bar key"><span>Zigzag, opposite ways</span><div><i style="width:31.5%"></i><em>9.5°</em></div></div>
+  </div>
+  <p>A zigzag is the hard case: straightening a bend takes more than 30 m/s². Joint damping makes it harder still, because the damper drags the two links towards moving as one:</p>
+  <div class="scroll-x">
+  <table>
+   <thead><tr><th>Starting from rest</th><th>No damping</th><th>γ = 0.5 s⁻¹</th></tr></thead>
+   <tbody>
+    <tr><td>Both links lean the same way</td><td>21.6°</td><td>19.7°</td></tr>
+    <tr><td>Only the upper link leans</td><td>18.5°</td><td>8.6°</td></tr>
+    <tr><td>Only the lower link leans</td><td>16.7°</td><td>7.3°</td></tr>
+    <tr><td>The links lean opposite ways</td><td>9.5°</td><td>4.0°</td></tr>
+    <tr><td>Upright, the upper link kicked</td><td>2.26 rad/s</td><td>1.95 rad/s</td></tr>
+    <tr><td>Upright, the lower link kicked</td><td>1.04 rad/s</td><td>0.58 rad/s</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <p>A controller designed by LQR instead of pole placement catches no more, so these limits come from the pendulum and the 30 m/s² motor, not from the choice of poles. Getting up there from hanging is another matter. The <code>pump</code> idea feeds in the energy of standing upright and gets there within 5 s, but then the links tumble chaotically, and nothing yet catches them.</p>
+ </div>
+</section>
+
+<section class="band" id="code">
+ <div class="wrap">
+  <h2>The physics core of double_pendulum.py</h2>
+  <p>Run it with <span class="cmd"><code>python3 double_pendulum.py</code></span>. Any Python 3 with tkinter works, as long as <code>rail_pendulum.py</code>, <code>pendulum.py</code>, <code>falling_particle.py</code> and <code>widgets.py</code> sit beside it. In the app, drag the cart to pull it, press anywhere else to pull the nearer bob, and use ← and → to push, Space to pause, R to reset, S to save the run and Esc to quit. The masses, lengths, gravity and joint damping apply at once; the start angles and start speed apply on reset. Saved runs replay with <span class="cmd"><code>python3 double_pendulum.py double-1</code></span>.</p>
+  <div class="code">
+   <button id="copy" type="button">Copy</button>
+<pre><code id="src"># RAIL_HALF, BUMPER_K, BUMPER_SUBSTEPS, GRAB_OMEGA and PUSH_ACCEL come from
+# rail_pendulum.py, as does the bumper spring RailPendulum.bumper_force.
+PULL_LIMIT = 60.0      # a mouse spring is never faster than this on the part it pulls [rad/s]
+
+
+def mass_terms(p) -&gt; MassTerms:
+    """The six combinations of the masses and lengths that the equations of
+    motion need:
+
+      Mt  everything that moves sideways with the cart: mc + m1 + M1 + m2 + M2
+      S1  mass times distance below the pivot, summed, for what the upper
+          link carries: (M1/2 + m1 + m2 + M2) L1. The lower link's mass all
+          sits at the end of the upper link, as far as the upper link knows.
+      S2  the same for the lower link, about the middle joint: (M2/2 + m2) L2
+      I1  moment of inertia of the upper link about the pivot, with the
+          lower link's mass at its end: (M1/3 + m1 + m2 + M2) L1^2
+      I2  moment of inertia of the lower link about the middle joint:
+          (M2/3 + m2) L2^2
+      C   couples the two swings: (M2/2 + m2) L1 L2 = S2 L1
+    """
+    below = p.m2 + p.M2                # what hangs from the middle joint
+    return MassTerms(p.mc + p.m1 + p.M1 + below,
+                     (p.M1 / 2 + p.m1 + below) * p.L1,
+                     (p.M2 / 2 + p.m2) * p.L2,
+                     (p.M1 / 3 + p.m1 + below) * p.L1 ** 2,
+                     (p.M2 / 3 + p.m2) * p.L2 ** 2,
+                     (p.M2 / 2 + p.m2) * p.L1 * p.L2)
+
+
+def solve3(a, b, c, d, e, f, r0, r1, r2):
+    """Solve the symmetric 3x3 system
+
+        [ a  b  c ] [q0]   [r0]
+        [ b  d  e ] [q1] = [r1]
+        [ c  e  f ] [q2]   [r2]
+
+    with Cramer's rule: q = adj(A) r / det(A). The adjugate of a symmetric
+    matrix is symmetric, so it takes six cofactors."""
+    A00, A01, A02 = d * f - e * e, c * e - b * f, b * e - c * d
+    A11, A12, A22 = a * f - c * c, b * c - a * e, a * d - b * b
+    det = a * A00 + b * A01 + c * A02
+    return ((A00 * r0 + A01 * r1 + A02 * r2) / det,
+            (A01 * r0 + A11 * r1 + A12 * r2) / det,
+            (A02 * r0 + A12 * r1 + A22 * r2) / det)
+
+
+class DoublePendulum:   # excerpt: the forces and the integrator
+
+    @staticmethod
+    def spring(mass, Mt):
+        """Stiffness [N/m] and damping [N·s/m] of a mouse spring that pulls
+        on a part of the given mass. Like the cart spring of rail_pendulum.py
+        they are scaled by the total mass Mt, so the pendulum feels equally
+        stiff whatever it weighs. But on the part itself the spring is never
+        faster than PULL_LIMIT: the mass felt at a point is never less than
+        the point mass sitting there, so this keeps the spring well within
+        what RK4 can follow, even for a light bob on a heavy pendulum."""
+        w, top = GRAB_OMEGA, PULL_LIMIT
+        return min(Mt * w * w, mass * top * top), min(2 * Mt * w, 2 * mass * top)
+
+    def cart_force(self, x, v, Mt):
+        """Every horizontal force on the cart from outside the system: the
+        bumpers, the mouse and the arrow keys [N]."""
+        F = RailPendulum.bumper_force(x)
+        if self.grab_target is not None:
+            k, c = self.spring(self.p.mc, Mt)
+            F += k * (self.grab_target - x) - c * v
+        return F + self.push * PUSH_ACCEL * Mt
+
+    def pull_force(self, Mt, x, v, s1, c1, w1, s2, c2, w2):
+        """The force (Fx, Fy) [N] of the mouse spring on the bob it pulls, a
+        spring with damping between the bob and the mouse. s1 and c1 are the
+        sine and cosine of theta1, s2 and c2 those of theta2."""
+        bob, tx, ty = self.pull
+        p = self.p
+        bx, by = x + p.L1 * s1, -p.L1 * c1
+        vx, vy = v + p.L1 * c1 * w1, p.L1 * s1 * w1
+        mass = p.m1
+        if bob == 2:
+            bx, by = bx + p.L2 * s2, by - p.L2 * c2
+            vx, vy = vx + p.L2 * c2 * w2, vy + p.L2 * s2 * w2
+            mass = p.m2
+        k, c = self.spring(mass, Mt)
+        return k * (tx - bx) - c * vx, k * (ty - by) - c * vy
+
+    def outside_forces(self, Mt, x, v, s1, c1, w1, s2, c2, w2):
+        """Every force from outside the system, as generalized forces
+        (Qx, Q1, Q2): what the force does per unit of x, theta1 and theta2.
+
+        The force on the cart only moves x, so it goes into Qx alone. A force
+        (Fx, Fy) on a bob does work F . dr, where r is the bob's position, so
+        Q = J^T F with J = dr/d(x, theta1, theta2), the bob's Jacobian:
+          upper bob, r = (x + L1 s1, -L1 c1):          Q = (Fx, L1 (c1 Fx + s1 Fy), 0)
+          lower bob, r adds (L2 s2, -L2 c2) to that:   Q2 = L2 (c2 Fx + s2 Fy) as well.
+        """
+        Qx, Q1, Q2 = self.cart_force(x, v, Mt), 0.0, 0.0
+        if self.pull is not None:
+            p = self.p
+            Fx, Fy = self.pull_force(Mt, x, v, s1, c1, w1, s2, c2, w2)
+            Qx += Fx
+            Q1 = p.L1 * (c1 * Fx + s1 * Fy)
+            if self.pull[0] == 2:
+                Q2 = p.L2 * (c2 * Fx + s2 * Fy)
+        return Qx, Q1, Q2
+
+    def accelerations(self, x, v, theta1, omega1, theta2, omega2):
+        """Solve the three equations of motion for (x'', theta1'', theta2'').
+
+        With the energies
+
+          T = 1/2 Mt x'^2 + x' (S1 c1 th1' + S2 c2 th2') + 1/2 I1 th1'^2
+              + 1/2 I2 th2'^2 + C c12 th1' th2'
+          V = g (S1 (1 - c1) + S2 (1 - c2))      (+ the bumper springs)
+
+        (c1 = cos th1, c2 = cos th2, c12 = cos(th1 - th2), s for sine, see
+        mass_terms), Lagrange's equations d/dt dT/dq' - dT/dq = -dV/dq + Q for
+        q = x, th1, th2 are
+
+          [ Mt     S1 c1   S2 c2 ] [x''  ]   [ S1 s1 th1'^2 + S2 s2 th2'^2 + Qx ]
+          [ S1 c1  I1      C c12 ] [th1''] = [ -C s12 th2'^2 - S1 g s1 + Q1     ]
+          [ S2 c2  C c12   I2    ] [th2'']   [  C s12 th1'^2 - S2 g s2 + Q2     ]
+
+        Q are the outside forces (see outside_forces) and the joint damping:
+        a torque -gamma I1 th1' at the pivot, and -gamma I2 (th2' - th1') on
+        the lower link at the middle joint (and its opposite on the upper
+        link). The matrix is the kinetic energy's, so it is positive
+        definite: its determinant is at least mc (m1 + M1/3)(m2 + M2/3)
+        L1^2 L2^2, never zero. solve3 solves it with Cramer's rule.
+        """
+        p = self.p
+        terms = mass_terms(p)
+        Mt, S1, S2, I1, I2, C = terms
+        s1, c1 = math.sin(theta1), math.cos(theta1)
+        s2, c2 = math.sin(theta2), math.cos(theta2)
+        s12, c12 = s1 * c2 - c1 * s2, c1 * c2 + s1 * s2     # sin and cos of theta1 - theta2
+        Qx, Q1, Q2 = self.outside_forces(Mt, x, v, s1, c1, omega1, s2, c2, omega2)
+        bend = p.gamma * I2 * (omega2 - omega1)          # damping torque at the middle joint
+        r0 = S1 * s1 * omega1 * omega1 + S2 * s2 * omega2 * omega2 + Qx
+        r1 = -C * s12 * omega2 * omega2 - S1 * p.g * s1 - p.gamma * I1 * omega1 + bend + Q1
+        r2 = C * s12 * omega1 * omega1 - S2 * p.g * s2 - bend + Q2
+        return solve3(Mt, S1 * c1, S2 * c2, I1, C * c12, I2, r0, r1, r2)
+
+    def derivative(self, state):
+        x, v, theta1, omega1, theta2, omega2 = state
+        a_x, a_1, a_2 = self.accelerations(x, v, theta1, omega1, theta2, omega2)
+        return (v, a_x, omega1, a_1, omega2, a_2)
+
+    def step(self, dt: float):
+        """Advance one timestep. The bumper force switches on abruptly, which
+        RK4 (built for smooth forces) handles poorly, so at or near a bumper
+        the step is split into BUMPER_SUBSTEPS smaller ones, as in
+        rail_pendulum.py."""
+        if abs(self.x) + 2 * abs(self.v) * dt &gt; RAIL_HALF:
+            h = dt / BUMPER_SUBSTEPS
+            for _ in range(BUMPER_SUBSTEPS):
+                self.rk4(h)
+        else:
+            self.rk4(dt)
+
+    def rk4(self, dt: float):
+        """One RK4 step on the state (x, v, theta1, omega1, theta2, omega2)."""
+        s0 = self.state
+        k1 = self.derivative(s0)
+        k2 = self.derivative(tuple(a + 0.5 * dt * b for a, b in zip(s0, k1)))
+        k3 = self.derivative(tuple(a + 0.5 * dt * b for a, b in zip(s0, k2)))
+        k4 = self.derivative(tuple(a + dt * b for a, b in zip(s0, k3)))
+        x, v, theta1, omega1, theta2, omega2 = (
+            a + dt / 6 * (b1 + 2 * b2 + 2 * b3 + b4)
+            for a, b1, b2, b3, b4 in zip(s0, k1, k2, k3, k4))
+        self.x, self.v = x, v
+        self.theta1, self.omega1 = wrap_angle(theta1), omega1
+        self.theta2, self.omega2 = wrap_angle(theta2), omega2
+        self.t += dt</code></pre>
+  </div>
+  <p class="foot" style="margin-top:22px">The simulated values on this page come from running <code>double_pendulum.py</code> and <code>double_controls.py</code> on Python 3.13, with the defaults unless stated: cart 1 kg; each link a 0.25 kg rod 1 m long with a 0.5 kg bob; <span class="tex">g = 9.81\ \text{m/s}^2</span>; both links released level, at rest. The demo at the top uses the same equations, RK4 and step sizes, ported to JavaScript.</p>
+ </div>
+</section>
+
+<div id="probe"><span data-k="ink" style="color:var(--ink)"></span><span data-k="mut" style="color:var(--mut)"></span><span data-k="rail" style="color:var(--rail)"></span><span data-k="cart" style="color:var(--cart)"></span><span data-k="acc" style="color:var(--acc)"></span><span data-k="bg" style="color:var(--bg)"></span><span data-k="pan" style="color:var(--pan)"></span></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// Equations: KaTeX renders them; if it fails to load, the TeX source stays.
+if (window.katex) {
+  for (const el of document.querySelectorAll('.tex')) {
+    try { katex.render(el.textContent, el, {displayMode: el.tagName === 'DIV', throwOnError: false}); } catch (e) {}
+  }
+}
+
+// ---- physics: the same equations, RK4 and step sizes as double_pendulum.py ----
+const RAIL_HALF = 2.5, BUMPER_K = 4000, SUBSTEPS = 10, GRAB_OMEGA = 12, GRAB_REACH = 0.4,
+      PUSH_ACCEL = 4, PULL_LIMIT = 60, DT = 0.001, TWIN_GAP = 1e-9, TAU = 2 * Math.PI;
+const P = {mc: 1, m1: 0.5, M1: 0.25, L1: 1, m2: 0.5, M2: 0.25, L2: 1, g: 9.81, gamma: 0};
+const inp = {grab: null, pull: null, push: 0};   // the mouse and the keys; both twins feel them
+
+function terms() {   // [Mt, S1, S2, I1, I2, C], as mass_terms
+  const below = P.m2 + P.M2;
+  return [P.mc + P.m1 + P.M1 + below,
+          (P.M1 / 2 + P.m1 + below) * P.L1,
+          (P.M2 / 2 + P.m2) * P.L2,
+          (P.M1 / 3 + P.m1 + below) * P.L1 ** 2,
+          (P.M2 / 3 + P.m2) * P.L2 ** 2,
+          (P.M2 / 2 + P.m2) * P.L1 * P.L2];
+}
+function solve3(a, b, c, d, e, f, r0, r1, r2) {   // Cramer's rule, symmetric 3x3
+  const A00 = d * f - e * e, A01 = c * e - b * f, A02 = b * e - c * d;
+  const A11 = a * f - c * c, A12 = b * c - a * e, A22 = a * d - b * b;
+  const det = a * A00 + b * A01 + c * A02;
+  return [(A00 * r0 + A01 * r1 + A02 * r2) / det,
+          (A01 * r0 + A11 * r1 + A12 * r2) / det,
+          (A02 * r0 + A12 * r1 + A22 * r2) / det];
+}
+function wrap(a) {   // to [-pi, pi), as Python's (a + pi) % (2 pi) - pi
+  let r = (a + Math.PI) % TAU;
+  if (r < 0) r += TAU;
+  return r - Math.PI;
+}
+function spring(mass, Mt) {
+  const w = GRAB_OMEGA, top = PULL_LIMIT;
+  return [Math.min(Mt * w * w, mass * top * top), Math.min(2 * Mt * w, 2 * mass * top)];
+}
+function bumper(x) {
+  const over = Math.abs(x) - RAIL_HALF;
+  return over <= 0 ? 0 : -Math.sign(x) * (BUMPER_K * over);
+}
+function cartForce(x, v, Mt) {
+  let F = bumper(x);
+  if (inp.grab !== null) {
+    const [k, c] = spring(P.mc, Mt);
+    F += k * (inp.grab - x) - c * v;
+  }
+  return F + inp.push * PUSH_ACCEL * Mt;
+}
+function pullForce(Mt, x, v, s1, c1, w1, s2, c2, w2) {
+  const {bob, tx, ty} = inp.pull;
+  let bx = x + P.L1 * s1, by = -P.L1 * c1;
+  let vx = v + P.L1 * c1 * w1, vy = P.L1 * s1 * w1;
+  let mass = P.m1;
+  if (bob === 2) {
+    bx = bx + P.L2 * s2; by = by - P.L2 * c2;
+    vx = vx + P.L2 * c2 * w2; vy = vy + P.L2 * s2 * w2;
+    mass = P.m2;
+  }
+  const [k, c] = spring(mass, Mt);
+  return [k * (tx - bx) - c * vx, k * (ty - by) - c * vy];
+}
+function outside(Mt, x, v, s1, c1, w1, s2, c2, w2) {   // (Qx, Q1, Q2) = J^T F
+  let Qx = cartForce(x, v, Mt), Q1 = 0, Q2 = 0;
+  if (inp.pull !== null) {
+    const [Fx, Fy] = pullForce(Mt, x, v, s1, c1, w1, s2, c2, w2);
+    Qx += Fx;
+    Q1 = P.L1 * (c1 * Fx + s1 * Fy);
+    if (inp.pull.bob === 2) Q2 = P.L2 * (c2 * Fx + s2 * Fy);
+  }
+  return [Qx, Q1, Q2];
+}
+function acc(x, v, t1, w1, t2, w2) {
+  const [Mt, S1, S2, I1, I2, C] = terms();
+  const s1 = Math.sin(t1), c1 = Math.cos(t1), s2 = Math.sin(t2), c2 = Math.cos(t2);
+  const s12 = s1 * c2 - c1 * s2, c12 = c1 * c2 + s1 * s2;
+  const [Qx, Q1, Q2] = outside(Mt, x, v, s1, c1, w1, s2, c2, w2);
+  const bend = P.gamma * I2 * (w2 - w1);
+  const r0 = S1 * s1 * w1 * w1 + S2 * s2 * w2 * w2 + Qx;
+  const r1 = -C * s12 * w2 * w2 - S1 * P.g * s1 - P.gamma * I1 * w1 + bend + Q1;
+  const r2 = C * s12 * w1 * w1 - S2 * P.g * s2 - bend + Q2;
+  return solve3(Mt, S1 * c1, S2 * c2, I1, C * c12, I2, r0, r1, r2);
+}
+function deriv(y) {
+  const a = acc(y[0], y[1], y[2], y[3], y[4], y[5]);
+  return [y[1], a[0], y[3], a[1], y[5], a[2]];
+}
+function rk4(o, h) {   // o: a pendulum {x, v, t1, w1, t2, w2, t}
+  const y = [o.x, o.v, o.t1, o.w1, o.t2, o.w2];
+  const k1 = deriv(y);
+  const k2 = deriv(y.map((a, i) => a + 0.5 * h * k1[i]));
+  const k3 = deriv(y.map((a, i) => a + 0.5 * h * k2[i]));
+  const k4 = deriv(y.map((a, i) => a + h * k3[i]));
+  const n = y.map((a, i) => a + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+  o.x = n[0]; o.v = n[1]; o.t1 = wrap(n[2]); o.w1 = n[3]; o.t2 = wrap(n[4]); o.w2 = n[5]; o.t += h;
+}
+function step(o, dt) {
+  if (Math.abs(o.x) + 2 * Math.abs(o.v) * dt > RAIL_HALF) {
+    const h = dt / SUBSTEPS;
+    for (let i = 0; i < SUBSTEPS; i++) rk4(o, h);
+  } else rk4(o, dt);
+}
+function place(o, th1, th2) {   // at rest, with the centre of mass in the middle of the rail
+  const [Mt, S1, S2] = terms();
+  o.x = -(S1 * Math.sin(th1) + S2 * Math.sin(th2)) / Mt; o.v = 0;
+  o.t1 = wrap(th1); o.w1 = 0; o.t2 = wrap(th2); o.w2 = 0; o.t = 0;
+  return o;
+}
+function momentum(o) {
+  const [Mt, S1, S2] = terms();
+  return Mt * o.v + S1 * Math.cos(o.t1) * o.w1 + S2 * Math.cos(o.t2) * o.w2;
+}
+function energy(o) {
+  const [Mt, S1, S2, I1, I2, C] = terms();
+  const c1 = Math.cos(o.t1), c2 = Math.cos(o.t2), c12 = Math.cos(o.t1 - o.t2);
+  const over = Math.max(0, Math.abs(o.x) - RAIL_HALF);
+  return 0.5 * Mt * o.v * o.v + o.v * (S1 * c1 * o.w1 + S2 * c2 * o.w2)
+       + 0.5 * I1 * o.w1 * o.w1 + 0.5 * I2 * o.w2 * o.w2 + C * c12 * o.w1 * o.w2
+       + P.g * (S1 * (1 - c1) + S2 * (1 - c2)) + 0.5 * BUMPER_K * over * over;
+}
+function bobs(o) {   // [[x1, y1], [x2, y2]], y = 0 at the rail, up +
+  const x1 = o.x + P.L1 * Math.sin(o.t1), y1 = -P.L1 * Math.cos(o.t1);
+  return [[x1, y1], [x1 + P.L2 * Math.sin(o.t2), y1 - P.L2 * Math.cos(o.t2)]];
+}
+function centre(o) {
+  const [Mt, S1, S2] = terms();
+  return [o.x + (S1 * Math.sin(o.t1) + S2 * Math.sin(o.t2)) / Mt,
+          -(S1 * Math.cos(o.t1) + S2 * Math.cos(o.t2)) / Mt];
+}
+function periods() {   // the two normal modes on the free cart, as normal_periods
+  const [Mt, S1, S2, I1, I2, C] = terms();
+  const a11 = I1 - S1 * S1 / Mt, a12 = C - S1 * S2 / Mt, a22 = I2 - S2 * S2 / Mt;
+  const g1 = S1 * P.g, g2 = S2 * P.g;
+  const A = a11 * a22 - a12 * a12, B = a11 * g2 + a22 * g1;
+  const root = Math.sqrt(Math.max(0, B * B - 4 * A * g1 * g2));
+  return [TAU / Math.sqrt(2 * g1 * g2 / (B + root)), TAU / Math.sqrt((B + root) / (2 * A))];
+}
+// ---- end of physics ----
+
+// ---- drawing ----
+const cv = $('demo'), ctx = cv.getContext('2d');
+let W = 0, H = 0, dpr = 1;
+let st = {}, twin = null, trail = [];
+let a1 = 90, a2 = 90, paused = false;
+function fit() {
+  dpr = window.devicePixelRatio || 1;
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+}
+const fitObserver = new ResizeObserver(fit);
+fitObserver.observe(cv);
+function colours() {
+  const o = {};
+  for (const s of $('probe').children) o[s.dataset.k] = getComputedStyle(s).color;
+  return o;
+}
+const CART_HW = 0.32, SPRING = 0.25, BLOCK = 0.12;   // drawing sizes [m]
+function geom() {
+  const railY = H * 0.5;
+  const s = Math.min((W / 2 - 10) / (RAIL_HALF + CART_HW + SPRING + BLOCK), (railY - 14) / (P.L1 + P.L2));
+  return {s, railY, cx0: W / 2};
+}
+const cartHalfH = s => (0.1 + 0.05 * Math.sqrt(P.mc)) * s;
+const bobR = (m, s) => (5 + 5 * Math.sqrt(m)) * Math.min(1.2, s / 90);
+function label(v) { return (v < 0 ? '−' : '') + Math.abs(v) + ' m'; }
+function arrow(x1, y, x2, col, w) {
+  const d = Math.sign(x2 - x1);
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2 - d * 8, y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y); ctx.lineTo(x2 - d * 11, y - 6); ctx.lineTo(x2 - d * 11, y + 6); ctx.closePath(); ctx.fill();
+}
+function draw() {
+  if (!W || !H) return;
+  const C = colours(), {s, railY, cx0} = geom();
+  const X = x => cx0 + x * s, Y = y => railY - y * s;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+  // Rail, distance ticks, bumpers.
+  const end = RAIL_HALF + CART_HW + SPRING;
+  ctx.fillStyle = C.rail;
+  ctx.fillRect(X(-end - BLOCK), railY - 3, 2 * (end + BLOCK) * s, 6);
+  ctx.strokeStyle = C.mut; ctx.fillStyle = C.mut; ctx.lineWidth = 1;
+  ctx.font = '13px Geist, system-ui, sans-serif'; ctx.textAlign = 'center';
+  for (let k = -5; k <= 5; k++) {
+    const x = X(k / 2);
+    ctx.beginPath(); ctx.moveTo(x, railY + 7); ctx.lineTo(x, railY + 12); ctx.stroke();
+    if (k % 2 === 0 && k && s > 30) ctx.fillText(label(k / 2), x, railY + 28);
+  }
+  for (const side of [1, -1]) {
+    const face = X(side * end);
+    const pressed = Math.max(0, side * st.x - RAIL_HALF);
+    const free = X(side * (RAIL_HALF + CART_HW + Math.min(pressed, SPRING * 0.85)));
+    ctx.fillStyle = C.cart;
+    ctx.fillRect(Math.min(face, face + side * BLOCK * s), railY - 0.24 * s, BLOCK * s, 0.48 * s);
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const px = face + (free - face) * i / 8, py = railY + (i % 8 === 0 ? 0 : (i % 2 ? 6 : -6));
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.stroke();
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(free, railY - 11); ctx.lineTo(free, railY + 11); ctx.stroke();
+  }
+
+  // The twin, as an outline behind: hidden under the first until the two part.
+  if (twin) {
+    const [g1, g2] = bobs(twin), gx = X(twin.x), gh = cartHalfH(s);
+    ctx.strokeStyle = C.mut; ctx.lineWidth = 1.5;
+    ctx.strokeRect(gx - CART_HW * s, railY - gh, 2 * CART_HW * s, 2 * gh);
+    ctx.beginPath(); ctx.moveTo(gx, railY); ctx.lineTo(X(g1[0]), Y(g1[1])); ctx.lineTo(X(g2[0]), Y(g2[1])); ctx.stroke();
+    ctx.lineWidth = 2;
+    for (const [b, m] of [[g1, P.m1], [g2, P.m2]]) {
+      ctx.beginPath(); ctx.arc(X(b[0]), Y(b[1]), bobR(m, s), 0, TAU); ctx.stroke();
+    }
+  }
+
+  // Trail of the lower bob.
+  ctx.fillStyle = C.acc;
+  trail.forEach((p, i) => {
+    ctx.globalAlpha = 0.45 * (i + 1) / trail.length;
+    ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 2.2, 0, TAU); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  const [b1, b2] = bobs(st);
+  const cx = X(st.x), h = cartHalfH(s);
+  const jx = X(b1[0]), jy = Y(b1[1]), bx = X(b2[0]), by = Y(b2[1]);
+
+  // Centre of mass, with a dashed line up to the rail.
+  const cm = centre(st), mx = X(cm[0]), my = Y(cm[1]);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx, railY); ctx.stroke(); ctx.setLineDash([]);
+
+  // Mouse springs: on the cart, or on a bob.
+  ctx.strokeStyle = C.mut; ctx.lineWidth = 1.5;
+  if (inp.grab !== null) {
+    const tx = X(inp.grab), ty = railY - h - 16;
+    ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(cx, ty); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(tx, ty, 5, 0, TAU); ctx.stroke();
+  }
+  if (inp.pull !== null) {
+    const ax = inp.pull.bob === 1 ? jx : bx, ay = inp.pull.bob === 1 ? jy : by;
+    const tx = X(inp.pull.tx), ty = Y(inp.pull.ty);
+    ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(tx, ty, 5, 0, TAU); ctx.stroke();
+  }
+
+  // Cart.
+  ctx.fillStyle = C.cart;
+  ctx.fillRect(cx - CART_HW * s, railY - h, 2 * CART_HW * s, 2 * h);
+
+  // Rods, angle arcs from straight down, bobs, pivot.
+  ctx.strokeStyle = C.mut; ctx.lineWidth = Math.max(2, (2 + 1.6 * P.M1) * Math.min(1, s / 100));
+  ctx.beginPath(); ctx.moveTo(cx, railY); ctx.lineTo(jx, jy); ctx.lineTo(bx, by); ctx.stroke();
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(cx, railY, 26, Math.PI / 2, Math.PI / 2 - st.t1, st.t1 > 0); ctx.stroke();
+  ctx.beginPath(); ctx.arc(jx, jy, 20, Math.PI / 2, Math.PI / 2 - st.t2, st.t2 > 0); ctx.stroke();
+  ctx.fillStyle = C.cart; ctx.beginPath(); ctx.arc(jx, jy, bobR(P.m1, s), 0, TAU); ctx.fill();
+  ctx.fillStyle = C.acc; ctx.beginPath(); ctx.arc(bx, by, bobR(P.m2, s), 0, TAU); ctx.fill();
+  ctx.fillStyle = C.bg; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, railY, 4, 0, TAU); ctx.fill(); ctx.stroke();
+
+  // Centre-of-mass marker on top.
+  ctx.fillStyle = C.pan; ctx.strokeStyle = C.ink; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(mx, my, 6, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 1; ctx.beginPath();
+  ctx.moveTo(mx - 10, my); ctx.lineTo(mx + 10, my); ctx.moveTo(mx, my - 10); ctx.lineTo(mx, my + 10); ctx.stroke();
+
+  // Push arrow.
+  if (inp.push) arrow(cx - inp.push * (CART_HW * s + 40), railY, cx - inp.push * (CART_HW * s + 3), C.acc, 4);
+}
+
+// ---- readouts and controls ----
+const fmt = (v, d) => (v < 0 && Math.abs(v) >= 0.5 * 10 ** -d ? '−' : '') + Math.abs(v).toFixed(d);
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function sci(v) {   // 3.2 × 10⁻⁸
+  if (!(v > 0)) return '0';
+  let e = Math.floor(Math.log10(v)), m = v / 10 ** e;
+  if (m >= 9.95) { m /= 10; e += 1; }
+  if (e >= -2) return v.toFixed(e >= 0 ? 2 : 3);
+  return m.toFixed(1) + ' × 10' + (e < 0 ? '⁻' : '') + String(Math.abs(e)).replace(/\d/g, d => SUP[d]);
+}
+function yourForce() {   // how hard the mouse or the keys push right now [N]
+  const [Mt] = terms();
+  if (inp.pull !== null) {
+    const s1 = Math.sin(st.t1), c1 = Math.cos(st.t1), s2 = Math.sin(st.t2), c2 = Math.cos(st.t2);
+    return Math.hypot(...pullForce(Mt, st.x, st.v, s1, c1, st.w1, s2, c2, st.w2));
+  }
+  return Math.abs(cartForce(st.x, st.v, Mt) - bumper(st.x));
+}
+function ui() {
+  $('rp').textContent = fmt(momentum(st), 3);
+  $('re').textContent = fmt(energy(st), 2);
+  $('rx').textContent = fmt(st.x, 2);
+  const [slow, fast] = periods();
+  $('rt').textContent = slow.toFixed(2) + ' / ' + fast.toFixed(2);
+  $('rf').textContent = yourForce().toFixed(1);
+  $('rg').textContent = twin ? sci(Math.max(Math.abs(wrap(st.t1 - twin.t1)), Math.abs(wrap(st.t2 - twin.t2)))) : 'off';
+}
+const sliders = [
+  ['mc', v => { P.mc = v; }, v => v.toFixed(1) + ' kg'],
+  ['ga', v => { P.gamma = v; }, v => v.toFixed(2) + ' s⁻¹'],
+  ['m1', v => { P.m1 = v; }, v => v.toFixed(1) + ' kg'],
+  ['m2', v => { P.m2 = v; }, v => v.toFixed(1) + ' kg'],
+  ['L1', v => { P.L1 = v; }, v => v.toFixed(2) + ' m'],
+  ['L2', v => { P.L2 = v; }, v => v.toFixed(2) + ' m'],
+  ['a1', v => { a1 = v; }, v => fmt(v, 0) + '°'],
+  ['a2', v => { a2 = v; }, v => fmt(v, 0) + '°'],
+];
+function readSlider([id, set, show]) {
+  const v = parseFloat($(id).value);
+  set(v);
+  $('o-' + id).textContent = show(v);
+}
+for (const sl of sliders) $(sl[0]).addEventListener('input', () => readSlider(sl));
+
+const copyOf = o => ({...o});
+function makeTwin() {
+  twin = copyOf(st);
+  twin.t2 = wrap(twin.t2 + TWIN_GAP);
+}
+function setTwin(on) {
+  if (on) makeTwin(); else twin = null;
+  $('twin').textContent = on ? 'Remove twin' : 'Add twin';
+  $('twin').setAttribute('aria-pressed', on ? 'true' : 'false');
+  ui();
+}
+function reset() {
+  place(st, a1 * (Math.PI / 180), a2 * (Math.PI / 180));
+  if (twin) makeTwin();
+  trail = [];
+}
+function setPaused(p) { paused = p; $('pause').textContent = p ? 'Play' : 'Pause'; }
+$('pause').addEventListener('click', () => setPaused(!paused));
+$('reset').addEventListener('click', () => { reset(); ui(); });
+$('twin').addEventListener('click', () => setTwin(!twin));
+for (const [id, dir] of [['pl', -1], ['pr', 1]]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => { inp.push = dir; b.setPointerCapture(e.pointerId); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { inp.push = 0; });
+}
+
+// Mouse / touch on the picture: the cart is pulled along, a bob is pulled by a spring.
+let mode = null, offset = 0, pulling = 1;
+function local(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function world(mx, my) { const {s, railY, cx0} = geom(); return [(mx - cx0) / s, (railY - my) / s]; }
+function onCart(mx, my) {
+  const {s, railY, cx0} = geom();
+  return Math.abs(mx - (cx0 + st.x * s)) <= CART_HW * s + 8 && Math.abs(my - railY) <= cartHalfH(s) + 10;
+}
+function aim(mx) {
+  const reach = RAIL_HALF + GRAB_REACH;
+  inp.grab = Math.max(-reach, Math.min(reach, world(mx, 0)[0] - offset));
+}
+function pullTo(mx, my) {   // the spring pulls towards the pointer, kept inside the picture
+  const [x, y] = world(Math.max(0, Math.min(W, mx)), Math.max(0, Math.min(H, my)));
+  inp.pull = {bob: pulling, tx: x, ty: y};
+}
+function nearer(mx, my) {
+  const [x, y] = world(mx, my), [b1, b2] = bobs(st);
+  return Math.hypot(x - b1[0], y - b1[1]) <= Math.hypot(x - b2[0], y - b2[1]) ? 1 : 2;
+}
+cv.addEventListener('pointerdown', e => {
+  const [mx, my] = local(e);
+  cv.setPointerCapture(e.pointerId);
+  cv.focus({preventScroll: true});
+  if (onCart(mx, my)) { mode = 'cart'; offset = world(mx, my)[0] - st.x; aim(mx); }
+  else { mode = 'pull'; pulling = nearer(mx, my); pullTo(mx, my); cv.style.cursor = 'grabbing'; }
+  e.preventDefault();
+});
+cv.addEventListener('pointermove', e => {
+  const [mx, my] = local(e);
+  if (mode === 'cart') aim(mx);
+  else if (mode === 'pull') pullTo(mx, my);
+  else cv.style.cursor = onCart(mx, my) ? 'ew-resize' : 'grab';
+});
+function release() {
+  if (mode === 'cart') inp.grab = null;
+  if (mode === 'pull') { inp.pull = null; cv.style.cursor = 'grab'; }
+  mode = null;
+}
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointercancel', release);
+const keyDir = {ArrowLeft: -1, ArrowRight: 1};
+cv.addEventListener('keydown', e => {
+  if (e.key in keyDir) { inp.push = keyDir[e.key]; e.preventDefault(); }
+  else if (e.key === ' ') { setPaused(!paused); e.preventDefault(); }
+  else if (e.key === 'r' || e.key === 'R') { reset(); ui(); }
+  else if (e.key === 't' || e.key === 'T') setTwin(!twin);
+});
+cv.addEventListener('keyup', e => { if (e.key in keyDir && inp.push === keyDir[e.key]) inp.push = 0; });
+cv.addEventListener('blur', () => { inp.push = 0; });
+
+// ---- chart: the gap between two runs 1e-9 rad apart, on a log scale ----
+const GAP = [-9.000,-9.000,-9.001,-9.003,-9.009,-9.022,-9.043,-9.074,-9.115,-9.160,-9.201,-9.233,-9.257,-9.287,-9.356,-9.484,-9.617,-9.732,-9.791,-9.761,-9.668,-9.536,-9.429,-9.351,-9.290,-9.235,-9.188,-9.151,-9.125,-9.093,-9.059,-9.021,-8.977,-8.923,-8.860,-8.795,-8.752,-8.750,-8.774,-8.796,-8.802,-8.783,-8.730,-8.617,-8.555,-8.702,-8.914,-8.775,-8.588,-8.423,-8.285,-8.170,-8.074,-7.994,-7.925,-7.865,-7.812,-7.762,-7.716,-7.670,-7.623,-7.572,-7.512,-7.436,-7.331,-7.198,-7.058,-6.929,-6.818,-6.725,-6.647,-6.585,-6.537,-6.499,-6.466,-6.433,-6.393,-6.341,-6.270,-6.176,-6.167,-6.331,-6.413,-6.485,-6.575,-6.560,-6.464,-6.399,-6.343,-6.281,-6.206,-6.137,-6.124,-6.175,-6.206,-6.190,-6.151,-6.106,-6.101,-6.159,-6.252,-6.361,-6.486,-6.505,-6.331,-6.210,-6.121,-6.050,-5.989,-5.932,-5.872,-5.806,-5.730,-5.669,-5.751,-5.962,-6.145,-6.245,-6.400,-6.494,-6.323,-6.195,-6.066,-5.971,-5.908,-5.894,-5.877,-5.846,-5.806,-5.779,-5.796,-5.855,-5.931,-6.013,-6.103,-6.215,-6.163,-6.095,-6.032,-5.973,-5.919,-5.869,-5.824,-5.786,-5.764,-5.777,-5.857,-6.018,-6.339,-6.228,-5.894,-5.815,-5.874,-6.029,-6.344,-6.502,-6.191,-5.995,-5.855,-5.769,-5.711,-5.670,-5.638,-5.611,-5.586,-5.563,-5.541,-5.519,-5.496,-5.464,-5.397,-5.265,-5.106,-4.960,-4.836,-4.732,-4.646,-4.575,-4.518,-4.472,-4.435,-4.403,-4.371,-4.335,-4.291,-4.232,-4.153,-4.116,-4.332,-4.486,-4.567,-4.675,-4.491,-4.364,-4.276,-4.199,-4.119,-4.031,-3.955,-3.939,-3.980,-4.036,-4.033,-4.009,-3.972,-3.970,-4.041,-4.170,-4.131,-3.949,-3.813,-3.707,-3.625,-3.560,-3.509,-3.466,-3.427,-3.388,-3.346,-3.295,-3.232,-3.163,-3.215,-3.459,-3.655,-3.771,-3.823,-3.600,-3.469,-3.362,-3.254,-3.152,-3.116,-3.155,-3.170,-3.178,-3.173,-3.158,-3.165,-3.250,-3.270,-3.110,-2.990,-2.899,-2.826,-2.764,-2.710,-2.662,-2.617,-2.574,-2.535,-2.499,-2.465,-2.433,-2.403,-2.372,-2.335,-2.300,-2.314,-2.445,-2.600,-2.400,-2.332,-2.349,-2.424,-2.540,-2.698,-2.934,-2.850,-2.611,-2.461,-2.350,-2.260,-2.186,-2.125,-2.078,-2.047,-2.035,-2.043,-2.074,-2.121,-2.091,-2.071,-2.083,-2.141,-2.253,-2.451,-2.434,-2.439,-2.475,-2.285,-2.162,-2.085,-2.052,-2.018,-1.875,-1.752,-1.645,-1.551,-1.467,-1.394,-1.330,-1.277,-1.233,-1.197,-1.166,-1.135,-1.099,-1.052,-0.977,-0.879,-1.017,-1.223,-1.456,-1.376,-1.280,-1.185,-1.013,-0.876,-0.770,-0.684,-0.613,-0.552,-0.498,-0.448,-0.400,-0.351,-0.298,-0.234,-0.152,-0.047,0.072,0.188,0.293,0.387,0.472,0.439,0.337,0.210,0.043,-0.216,-0.896,-0.460,-0.088,0.110,0.237,0.279,0.228,0.104,-0.077,-0.394,-1.119,-0.323,-0.034,0.143,0.274,0.381,0.468,0.454,0.381,0.305,0.232,0.172,0.139,0.139,0.170,0.221,0.281,0.340,0.396,0.448,0.496,0.450,0.395,0.330,0.251,0.150,0.006,-0.242,-0.265,-0.079,0.014,0.048,0.031,-0.029,-0.105,-0.191,-0.301,-0.475,-0.862,-0.782,-0.592,-0.364,-0.215,-0.099,-0.001,0.078,0.135,0.171,0.190,0.196,0.189,0.169,0.134,0.083,0.018,-0.066,-0.184,-0.319,-0.162,-0.039,0.029,0.066,0.089,0.105,0.112,0.099,0.046,-0.087,-0.397,-0.567,-0.323,-0.058,0.099,0.212,0.300,0.373,0.436,0.490,0.454,0.399,0.342,0.287,0.242,0.224,0.248,0.314,0.406,0.494,0.404,0.299,0.165,-0.028,-0.386,-0.207,-0.034,0.094,0.187,0.249,0.288,0.310,0.319,0.313,0.276,0.236,0.197,0.111,-0.038,-0.314,-0.747,-0.352,-0.044,0.126,0.237,0.309,0.344,0.335,0.319,0.308,0.293,0.264,0.211,0.122,-0.012,-0.225,-0.682,-0.731,-0.235,-0.010,0.138,0.248,0.337,0.412,0.478,0.455,0.382,0.323,0.306,0.255,0.162,0.045,-0.110,-0.347,-0.520,-0.505,-0.261,-0.019,0.121,0.195,0.235,0.258];   // log10 of the gap [rad] every 50 ms, from t = 0
+const FIT = {a: -20.2412, b: 1.0788, from: 2.65, to: 14.70};   // ln gap = a + b t
+const MARKS = [[12.096, -3, '10⁻³ rad at 12.1 s'], [16.521, 0, '1 rad at 16.5 s']];
+const chart = $('chaos'), tip = $('chaos-tip');
+let chartW = 0, shown = -1;
+function chartGeom() {
+  const w = chart.clientWidth, h = Math.max(240, Math.min(340, Math.round(w * 0.46)));
+  const m = {l: 54, r: 16, t: 30, b: 40};
+  return {w, h, m, X: t => m.l + (w - m.l - m.r) * t / 25, Y: g => m.t + (h - m.t - m.b) * (1 - g) / 11};
+}
+const tenTo = e => e ? '10' + (e < 0 ? '⁻' : '') + String(Math.abs(e)).replace(/\d/g, d => SUP[d]) : '1';
+function drawChart() {
+  const {w, h, m, X, Y} = chartGeom();
+  const f = v => v.toFixed(1);
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">`;
+  s += `<text x="${m.l}" y="14">gap between the two runs (rad), log scale</text>`;
+  for (const e of [-9, -6, -3, 0]) {
+    s += `<line class="grid" x1="${m.l}" x2="${w - m.r}" y1="${f(Y(e))}" y2="${f(Y(e))}"/>`;
+    s += `<text x="${m.l - 8}" y="${f(Y(e) + 4)}" text-anchor="end">${tenTo(e)}</text>`;
+  }
+  s += `<line class="base" x1="${m.l}" x2="${w - m.r}" y1="${f(Y(-10))}" y2="${f(Y(-10))}"/>`;
+  for (let t = 0; t <= 25; t += 5) {
+    s += `<line class="base" x1="${f(X(t))}" x2="${f(X(t))}" y1="${f(Y(-10))}" y2="${f(Y(-10) + 5)}"/>`;
+    s += `<text x="${f(X(t))}" y="${f(Y(-10) + 19)}" text-anchor="middle">${t}</text>`;
+  }
+  s += `<text x="${f((m.l + w - m.r) / 2)}" y="${h - 4}" text-anchor="middle">time (s)</text>`;
+  const fy = t => (FIT.a + FIT.b * t) / Math.LN10;
+  s += `<line class="fit" x1="${f(X(FIT.from))}" y1="${f(Y(fy(FIT.from)))}" x2="${f(X(FIT.to))}" y2="${f(Y(fy(FIT.to)))}"/>`;
+  const perS = (w - m.l - m.r) / 25, labelW = 132;
+  if (perS * 25 >= 520) {   // above the dashed line, near its start
+    const lx = 2.7;
+    s += `<text x="${f(X(lx))}" y="${f(Y(fy(lx + labelW / perS)) - 10)}">doubles every 0.64 s</text>`;
+  } else {                  // narrow: in the empty lower right
+    s += `<text x="${f(X(25))}" y="${f(Y(-6.8))}" text-anchor="end">dashed: doubles every 0.64 s</text>`;
+  }
+  s += `<path class="series" d="M${GAP.map((g, i) => f(X(i * 0.05)) + ' ' + f(Y(g))).join('L')}"/>`;
+  for (const [t, g, text] of MARKS) {
+    s += `<circle class="mk" cx="${f(X(t))}" cy="${f(Y(g))}" r="5"/>`;
+    s += `<text class="lab" x="${f(X(t) - 10)}" y="${f(Y(g) - 9)}" text-anchor="end">${text}</text>`;
+  }
+  s += `<g id="cross" visibility="hidden"><line class="cross" y1="${m.t}" y2="${f(Y(-10))}"/><circle class="mk" r="5"/></g>`;
+  chart.innerHTML = s + '</svg>';
+  chart.style.height = h + 'px';
+  if (shown >= 0) show(shown);
+}
+function show(i) {
+  const {w, m, X, Y} = chartGeom();
+  shown = Math.max(0, Math.min(GAP.length - 1, i));
+  const t = shown * 0.05, g = GAP[shown], x = X(t), y = Y(g);
+  const cross = chart.querySelector('#cross');
+  if (!cross) return;
+  cross.setAttribute('visibility', 'visible');
+  cross.querySelector('line').setAttribute('x1', x); cross.querySelector('line').setAttribute('x2', x);
+  cross.querySelector('circle').setAttribute('cx', x); cross.querySelector('circle').setAttribute('cy', y);
+  tip.innerHTML = `<b>${t.toFixed(2)} s</b><br>gap ${sci(10 ** g)} rad`;
+  tip.hidden = false;
+  const tw = tip.offsetWidth, left = x + 14 + tw > w - m.r ? x - 14 - tw : x + 14;
+  tip.style.transform = `translate(${Math.round(left + 4)}px, ${Math.round(Math.max(4, y - 52))}px)`;
+}
+function hide() {
+  shown = -1; tip.hidden = true;
+  const cross = chart.querySelector('#cross');
+  if (cross) cross.setAttribute('visibility', 'hidden');
+}
+chart.addEventListener('pointermove', e => {
+  const {w, m} = chartGeom(), r = chart.getBoundingClientRect();
+  const t = (e.clientX - r.left - m.l) / (w - m.l - m.r) * 25;
+  if (t < -0.5 || t > 25.5) { hide(); return; }
+  show(Math.round(t / 0.05));
+});
+chart.addEventListener('pointerleave', hide);
+chart.addEventListener('keydown', e => {
+  const moves = {ArrowRight: 20, ArrowLeft: -20, ArrowUp: 1, ArrowDown: -1};
+  if (e.key in moves) { show((shown < 0 ? 0 : shown) + moves[e.key]); e.preventDefault(); }
+  else if (e.key === 'Home') { show(0); e.preventDefault(); }
+  else if (e.key === 'End') { show(GAP.length - 1); e.preventDefault(); }
+  else if (e.key === 'Escape') hide();
+});
+chart.addEventListener('blur', hide);
+// Redrawing changes the chart's height, so it waits for the next frame: inside the
+// observer's own callback that would be a resize loop.
+const chartObserver = new ResizeObserver(() => {
+  if (chart.clientWidth !== chartW) { chartW = chart.clientWidth; requestAnimationFrame(drawChart); }
+});
+chartObserver.observe(chart);
+
+$('copy').addEventListener('click', () => {
+  navigator.clipboard?.writeText($('src').textContent).then(() => {
+    $('copy').textContent = 'Copied';
+    setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500);
+  }, () => {});
+});
+
+// ---- main loop: physics follows the real clock in 1 ms steps ----
+let last = 0, debt = 0, lastUi = 0;
+function frame(now) {
+  const el = last ? Math.min((now - last) / 1000, 0.1) : 0;
+  last = now;
+  if (!paused) {
+    debt += el;
+    while (debt >= DT) { step(st, DT); if (twin) step(twin, DT); debt -= DT; }
+    trail.push(bobs(st)[1]);
+    if (trail.length > 90) trail.shift();
+  }
+  draw();
+  if (now - lastUi > 100) { ui(); lastUi = now; }
+  requestAnimationFrame(frame);
+}
+
+// Slider values and the twin survive a republish of the page.
+window.claude?.hot?.snapshot(() => ({mc: P.mc, gamma: P.gamma, m1: P.m1, m2: P.m2, L1: P.L1, L2: P.L2, a1, a2, twin: !!twin}));
+function start(saved) {
+  const d = saved || {};
+  const map = {mc: 'mc', gamma: 'ga', m1: 'm1', m2: 'm2', L1: 'L1', L2: 'L2', a1: 'a1', a2: 'a2'};
+  for (const k in map) if (typeof d[k] === 'number') $(map[k]).value = d[k];
+  for (const sl of sliders) readSlider(sl);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+  reset();
+  setTwin(d.twin === true);
+  fit();
+  ui();
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

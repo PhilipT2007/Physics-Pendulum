@@ -197,5 +197,84 @@ Most of its failures are pushes on the 0.5 and 0.75 m rods with all the mass in
 the bob: there a push moves the cart at the full 10 m/s² the agent can answer
 with, and a short rod falls fast.
 
+### Double pendulum on a rail — `double_pendulum.py`
+The cart of `rail_pendulum.py` with a double pendulum hanging from it: an upper
+link that swings about the pivot on the cart, and a lower link that swings
+about the end of the upper one, each a rod with a bob at its end. A double
+pendulum is chaotic: two runs from the same start, one link a billionth of a
+radian further over, differ by a thousandth of a radian after 12 s and by a
+whole radian after 16.5 s. Shows both angles, the cart position,
+the energy and the horizontal momentum over time, and the periods of the two
+normal modes: the slow one, where both links swing the same way, and the fast
+one, where they swing against each other.
+
+```
+python3 double_pendulum.py
+```
+
+The equations of motion come from the Lagrangian, as for the single pendulum.
+The three coordinates (the cart and the two angles) give three equations that
+are linear in the accelerations, a 3×3 system solved with Cramer's rule each
+time RK4 (1 ms steps) needs the accelerations. Every push from outside enters
+them as a generalized force.
+
+Drag the cart to pull it along the rail. Drag anywhere else to pull the nearer
+bob towards the mouse through a stiff spring: that is a force like any other,
+so the pendulum keeps moving while you pull, and when you let go it swings on
+as it was moving. Hold Left/Right to push the cart. Sliders set the cart mass,
+gravity, joint damping and start speed, and for each link its bob mass, rod
+mass, length and start angle. Space pauses, R resets, S saves.
+
+Runs are recorded as on the rail, from a reset: **Save** writes
+`recordings/double-1.json` (then `double-2.json`, ...), **Replay** shows the run
+so far, and
+
+```
+python3 double_pendulum.py double-1
+```
+
+replays a saved run. It is simulated again from what you did, so it is exactly
+the run you saw, chaos and all. A pull of a bob is stored as
+`[1.5, "pull", 2, 0.8, -1.2]` (from t = 1.5 s the mouse pulls the lower bob
+towards x = 0.8 m, 1.2 m below the rail; `[t, "pull", null]` lets go);
+`Take.save` in `double_pendulum.py` describes every entry. Each of the two
+simulations refuses the other's replay files.
+
+How it is simulated, with a live in-browser demo, is explained in
+[docs/double_pendulum_explainer.html](docs/double_pendulum_explainer.html).
+
+### Programming the double pendulum — `double_controls.py`
+The ideas of `rail_controls.py` for the double pendulum: a control gives the
+cart's acceleration (steps, a formula of the time, or a function
+`control(t, s)` of the state), a motor makes the cart follow it, and `None`
+switches the motor off. The state `s` has both angles and their rates, each
+link's lean from upright, the bob positions, the swing's energy and momentum as
+seen from the cart, and the periods of the normal modes.
+
+- `sequence`: a few steps, then the motor lets go.
+- `still`: holds the cart still, so the pivot is fixed: the textbook double
+  pendulum.
+- `shake` and `shake_fast`: a gentle shake in time with the slow or the fast
+  normal mode (resonance); the links swing together, or against each other.
+- `pump`: pumps in the energy it takes to stand both links upright. They don't
+  stand up, though: with that energy the pendulum tumbles, chaotically.
+- `calm`: takes the energy out and parks the cart.
+- `balance`: holds both links upright. Near the top the motion is almost
+  linear, and the control is a weighted sum of the cart's position and speed,
+  both leans and their rates, with weights from pole placement (Ackermann's
+  formula, in plain Python). It catches both links leaning the same way by up
+  to about 20°, the two leaning opposite ways by up to about 9°.
+
+```
+python3 double_controls.py                  # the idea named in RUN (balance)
+python3 double_controls.py shake            # a particular idea
+python3 double_controls.py balance --live   # run it live: pull a bob, push the cart
+python3 double_controls.py double-balance-1 # replay a saved live run
+```
+
+As on the rail, the idea is computed first and replayed, with "Run live" and
+"Replay idea" to switch, and a live run saves as `recordings/double-balance-1.json`
+(about 35 kB per second while the motor runs).
+
 On macOS, a Python with a recent Tk (for example Homebrew's `python3.13` with
 `python-tk@3.13`) avoids missed button clicks in all the windows.
